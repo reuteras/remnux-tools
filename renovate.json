@@ -1,23 +1,31 @@
 {
-  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Renovate only tracks the Arkime version; Dependabot handles everything else.",
-  "enabledManagers": ["custom.regex"],
-  "customManagers": [
-    {
-      "customType": "regex",
-      "description": "Arkime release pinned in bin/common.sh",
-      "managerFilePatterns": ["/^bin/common\\.sh$/"],
-      "matchStrings": ["ARKIME_VERSION=\"?(?<currentValue>\\d+\\.\\d+\\.\\d+)\"?"],
-      "depNameTemplate": "arkime/arkime",
-      "datasourceTemplate": "github-releases",
-      "extractVersionTemplate": "^v(?<version>.*)$"
-    }
-  ],
-  "minimumReleaseAge": "7 days",
-  "packageRules": [
-    {
-      "matchUpdateTypes": ["major"],
-      "dependencyDashboardApproval": true
-    }
-  ]
+    "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+    "description": "Renovate only tracks the Arkime version; Dependabot handles everything else.",
+    "enabledManagers": [
+        "custom.regex"
+    ],
+    "customManagers": [
+        {
+            "customType": "regex",
+            "description": "Arkime release pinned in bin/common.sh",
+            "managerFilePatterns": [
+                "/^bin/common\\.sh$/"
+            ],
+            "matchStrings": [
+                "ARKIME_VERSION=\"?(?<currentValue>\\d+\\.\\d+\\.\\d+)\"?"
+            ],
+            "depNameTemplate": "arkime/arkime",
+            "datasourceTemplate": "github-releases",
+            "extractVersionTemplate": "^v(?<version>.*)$"
+        }
+    ],
+    "minimumReleaseAge": "7 days",
+    "packageRules": [
+        {
+            "matchUpdateTypes": [
+                "major"
+            ],
+            "dependencyDashboardApproval": true
+        }
+    ]
 }
