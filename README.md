@@ -86,6 +86,6 @@ vmware-vdiskmanager -k Virtual\ Disk.vmdk
 
 There are some extra utilities in the bin directory.
 
-- `api.sh` - configures the Shodan API key and git settings from _config.cfg_ (copy _config.cfg-default_).
+- `api.sh` - configures the Shodan API key and Git settings from _config.cfg_ (copy _config.cfg-default_).
 - `run-one.sh` - Run one function from _common.sh_. Use `-l` or `--list` for list of functions.
 - `update-arkime-checksums.sh` - Regenerate _files/arkime.sha256_ after a change of `ARKIME_VERSION`.
