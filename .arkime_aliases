@@ -1,8 +1,9 @@
-alias private="/usr/bin/curl http://icanhazip.com"
+# shellcheck shell=bash
+alias private="curl -fsS https://icanhazip.com"
 alias zerodisk="dd if=/dev/zero of=zero; sync; rm -f zero"
 alias urlencode='python3 -c "import sys, urllib.parse; print(urllib.parse.quote_plus(sys.argv[1]))"'
 alias urldecode='python3 -c "import sys, urllib.parse; print(urllib.parse.unquote_plus(sys.argv[1]))"'
-alias cases-mount="sudo mount -t vmhgfs .host:/$(vmware-hgfsclient) /cases"
+alias cases-mount='sudo vmhgfs-fuse -o allow_other ".host:/$(vmware-hgfsclient | head -1)" /cases'
 alias cases-umount="sudo umount /cases"
 alias chrome="google-chrome-stable"
 alias rot13="tr 'A-Za-z' 'N-ZA-Mn-za-m'"

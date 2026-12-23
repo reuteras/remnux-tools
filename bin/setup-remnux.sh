@@ -1,22 +1,12 @@
 #!/bin/bash
 
 set -e
-export LOG=/tmp/remnux-tools.log
-touch "$LOG"
-
-# For apt
-export DEBIAN_FRONTEND=noninteractive
-
-# Make a fake sudo to get password before output
-sudo touch "$LOG"
 
 # shellcheck source=/dev/null
-if [[ -e ~/remnux-tools/bin/common.sh ]]; then
-    . ~/remnux-tools/bin/common.sh
-else
-    echo "Can't find common.sh."
-    exit 1
-fi
+. "$(dirname "$0")/common.sh"
+
+# Ask for the sudo password before any output.
+sudo -v
 
 info-message "Starting installation of Remnux with remnux-tools."
 info-message "Details logged to $LOG."
@@ -50,7 +40,7 @@ install-testssl
 install-apt-remnux
 
 # Install aliases
-cp ~/remnux-tools/.remnux_aliases ~/.remnux-tools_aliases
+cp "$REPO_DIR/.remnux_aliases" ~/.remnux-tools_aliases
 
 # Info manual config
 if [[ ! -e ~/.config/.manual_conf ]]; then
@@ -58,8 +48,9 @@ if [[ ! -e ~/.config/.manual_conf ]]; then
     echo "Remember to change the following things:"
     echo "1. Change desktop resolution to be able to do the other steps."
     echo "2. Change Desktop Background :)"
-    echo "3. Run 'make dotfiles' in ~/remnux-tools for .bashrc etc."
+    echo "3. Run 'make dotfiles' in $REPO_DIR for .bashrc etc."
     echo "##################################################################"
+    mkdir -p ~/.config
     touch ~/.config/.manual_conf
 else
     info-message "Update with setup-remnux.sh done."

@@ -1,6 +1,6 @@
 # remnux-tools
 
-![Linter](https://github.com/reuteras/remnux-tools/workflows/Linter/badge.svg)
+[![Linter](https://github.com/reuteras/remnux-tools/actions/workflows/linter.yml/badge.svg)](https://github.com/reuteras/remnux-tools/actions/workflows/linter.yml)
 
 This repository contains my scripts to install [REMnux](https://remnux.org) with some added tools. I started this repository to be able to quickly install a new virtual machine with the tools I use or would like to use more often. This way it is easy to maintain the same images on many computers.
 To make it even easier to install I use [packer.io](https://www.packer.io/) to automate process. My repository for this is called [packer](https://github.com/reuteras/packer).
@@ -22,13 +22,19 @@ The additions are:
 - Create a basic directory structure
 - Run the REMnux install script
 - Install Google Chrome
-- Install chaosreader, Just-Metadata, pcodedmp and testssl.sh
+- Install chaosreader, Just-Metadata, pcodedmp and testssl.sh (pinned versions, checked against SHA256 or the tagged commit)
 
 If you run `make dotfiles` my version of `.bashrc`, `.vimrc` are installed. There are a couple of aliases for Docker images from REMnux. They use directories under `~/docker/<tool name>`.
 
 ## setup-arkime.sh
 
-This script installs [Arkime](https://arkime.com/).
+This script installs [Arkime](https://arkime.com/) together with Suricata and [nfa](https://github.com/reuteras/nfa). It supports the Ubuntu and Debian versions that Arkime publishes packages for (see _files/arkime.sha256_).
+
+The script asks for a password for the Arkime `admin` user, or reads it from `ARKIME_ADMIN_PASSWORD`. The `api` user, used by nfa, gets a random password that is saved in _~/.config/arkime-api-password_.
+
+Update with `make update-arkime`. It installs the version in `ARKIME_VERSION` in _bin/common.sh_ if it is newer than the installed one.
+
+The Arkime package is checked against _files/arkime.sha256_. Renovate opens a PR when a new Arkime release is available; run `bin/update-arkime-checksums.sh` on that branch and commit the result, otherwise CI fails.
 
 Test Suricata functionality with:
 
@@ -38,7 +44,7 @@ curl testmynids.org/uid/index.html
 
 ## Initial setup
 
-First install Git and clone the repository. Run all commands as a regular user and only use `sudo` when needed.
+First install Git and clone the repository. Run all commands as a regular user and only use `sudo` when needed. Details from the scripts are logged to _~/.cache/remnux-tools.log_.
 
 ```bash
 sudo apt-get install -y git
@@ -80,7 +86,6 @@ vmware-vdiskmanager -k Virtual\ Disk.vmdk
 
 There are some extra utilities in the bin directory.
 
-- `api.sh` - configures API keys from config.cfg. Currently has support for
-  - Shodan
-- `install-vmhgfs.sh` - Install the vmhgfs kernel module.
-- `run-one.sh` - Run one function from common. Use `-l` or `--list` for list of functions.
+- `api.sh` - configures the Shodan API key and git settings from _config.cfg_ (copy _config.cfg-default_).
+- `run-one.sh` - Run one function from _common.sh_. Use `-l` or `--list` for list of functions.
+- `update-arkime-checksums.sh` - Regenerate _files/arkime.sha256_ after a change of `ARKIME_VERSION`.
