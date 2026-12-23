@@ -1,35 +1,30 @@
 #!/bin/bash
+# Configure tools and git from config.cfg (copy config.cfg-default).
 
-if [ ! -e ~/remnux-tools/config.cfg ]; then
-    echo "Can't find ~/remnux-tools/config.cfg."
+CONFIG="$(cd "$(dirname "$0")/.." && pwd)/config.cfg"
+
+if [[ ! -e "$CONFIG" ]]; then
+    echo "Can't find $CONFIG."
     exit 1
 fi
 
-# shellcheck disable=SC1090
-. ~/remnux-tools/config.cfg
+# shellcheck source=/dev/null
+. "$CONFIG"
 
-if [[ ! -e ~/.shodan/api_key && -n "$SHODAN_API_KEY" ]]; then
+if [[ ! -e ~/.shodan/api_key && -n "${SHODAN_API_KEY:-}" ]]; then
     if type shodan > /dev/null 2>&1; then
         echo -n "Initialize Shodan API (access via command shodan): "
         shodan init "$SHODAN_API_KEY"
     fi
 fi
 
-# Configure GIT
-if [[ -n $REMNUX_EDITOR ]]; then
-    if [[ $(git config --global --get core.editor) != "$REMNUX_EDITOR" ]]; then
-        git config --global core.editor "$REMNUX_EDITOR"
+# Configure git
+function set-git-config() {
+    if [[ -n "$2" && $(git config --global --get "$1") != "$2" ]]; then
+        git config --global "$1" "$2"
     fi
-fi
+}
 
-if [[ -n $REMNUX_EMAIL ]]; then
-    if [[ $(git config --global --get user.email) != "$REMNUX_EMAIL" ]]; then
-        git config --global user.email "$REMNUX_EMAIL"
-    fi
-fi
-
-if [[ -n $REMNUX_NAME ]]; then
-    if [[ $(git config --global --get user.name) != "$REMNUX_NAME" ]]; then
-        git config --global user.name "$REMNUX_NAME"
-    fi
-fi
+set-git-config core.editor "${REMNUX_EDITOR:-}"
+set-git-config user.email "${REMNUX_EMAIL:-}"
+set-git-config user.name "${REMNUX_NAME:-}"

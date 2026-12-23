@@ -1,19 +1,24 @@
 #!/bin/bash
 
+set -e
+
 sudo systemctl start elasticsearch.service
-while true; do
-    # Make sure Elasticsearch is up
-    STATUS=$(curl -s http://localhost:9200/dstats/version/version/_source)
-    if [[ -n $STATUS ]]; then
+echo "Waiting for Elasticsearch."
+for _ in $(seq 60); do
+    if curl -fsS http://localhost:9200/_cluster/health > /dev/null 2>&1; then
         break
     fi
+    sleep 5
 done
-INTERFACE=$(ip addr | grep "state UP" | awk '{print $2}' | tr -d ":")
+if ! curl -fsS http://localhost:9200/_cluster/health > /dev/null 2>&1; then
+    echo "Elasticsearch didn't start within 5 minutes." >&2
+    exit 1
+fi
+
+INTERFACE=$(ip route show default | awk '{print $5; exit}')
 sudo sed -i -e "s/interface: eth0/interface: ${INTERFACE}/" /etc/suricata/suricata.yaml
 sudo suricata-update update-sources > /dev/null 2>&1
-sudo sudo suricata-update > /dev/null 2>&1
-sudo systemctl start suricata.service
-sleep 1 && sudo systemctl restart suricata.service
+sudo suricata-update > /dev/null 2>&1
+sudo systemctl restart suricata.service
 echo "Run 'sudo systemctl start arkimecapture.service' to start capture service."
 sudo systemctl start arkimeviewer.service
-#/opt/google/chrome/chrome http://127.0.0.1:8005 > /dev/null 2>&1 &

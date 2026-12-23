@@ -1,30 +1,22 @@
 #!/bin/bash
+# Run one function from common.sh, for example: run-one.sh install-suricata
 
 set -e
-LOG=/tmp/remnux-tools.log
-touch "$LOG"
 
+COMMON="$(dirname "$0")/common.sh"
 # shellcheck source=/dev/null
-source ~/remnux-tools/bin/common.sh
+. "$COMMON"
 
 if [[ $# == 0 ]]; then
-    error-message "Need one argument"
+    error-message "Need one argument, use --list for the available functions."
     exit 1
 fi
 
 if [[ $1 == "-h" || $1 == "--help" || $1 == "-l" || $1 == "--list" ]]; then
     info-message "Available functions:"
-    grep "^function " ~/remnux-tools/bin/common.sh |
-        grep -v create-common-directories |
-        grep -v error-message |
-        grep -v info-message |
-        grep -v install-apt-remnux |
-        grep -v install-general-tools |
-        grep -v install-google-chrome |
-        grep -v install-remnux |
-        grep -v install-vmware-tools |
+    grep -oE '^function (install|update|create|cleanup)-[a-z0-9-]+' "$COMMON" |
         awk '{print $2}' |
-        cut -f1 -d\( |
+        grep -vxE 'install-(apt-remnux|arkime-deb|general-tools|google-chrome|remnux|vmware-tools)|create-common-directories' |
         sort
     exit 0
 fi

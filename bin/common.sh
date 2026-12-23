@@ -1,5 +1,8 @@
 #!/bin/bash
 
+# Tracked by Renovate (renovate.json). After a bump, regenerate the checksums
+# in files/arkime.sha256 with bin/update-arkime-checksums.sh; CI fails until
+# they match the version.
 ARKIME_VERSION="6.9.2"
 
 # REMnux installer (https://docs.remnux.org/install-distro/install-from-scratch).
@@ -7,6 +10,26 @@ ARKIME_VERSION="6.9.2"
 # files/remnux-installer in the generated PR before merging.
 REMNUX_INSTALLER_URL="https://REMnux.org/remnux"
 REMNUX_INSTALLER_SHA256="c1e2dbc7191c4c3382deea2c5ecc40d729c271b7d6b8897caa5cbeb7e3e7d203"
+
+# https://github.com/testssl/testssl.sh - tag and the commit it points to.
+TESTSSL_VERSION="3.2.5"
+TESTSSL_COMMIT="4f17be931a9d60f3f987975aea8221f1a8eaf7aa"
+
+# https://github.com/brendangregg/Chaosreader - last upstream commit (2014).
+CHAOSREADER_COMMIT="027a5e24abf399f4c1ebf199c0cd95d5888bebec"
+CHAOSREADER_SHA256="feec8cbe2b570b6feac17eb25ec32ff92c46b37f294d01b8f87eada55bb15653"
+
+# Python packages installed in the virtualenvs.
+PCODEDMP_PIP=(oletools==0.60.2)
+JUST_METADATA_PIP=(ipwhois==1.3.0 requests==2.34.2 shodan==1.31.0 netaddr==1.3.0)
+
+# The repository, wherever it is cloned.
+REPO_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+ARKIME_CHECKSUMS="$REPO_DIR/files/arkime.sha256"
+
+LOG="${LOG:-$HOME/.cache/remnux-tools.log}"
+mkdir -p "$(dirname "$LOG")"
+touch "$LOG"
 
 function info-message() {
     echo "**** INFO: $*"
@@ -21,24 +44,48 @@ function error-exit-message() {
     exit 1
 }
 
+# apt-get without questions. sudo resets the environment, so the variables
+# must be set after sudo. Waits up to 10 minutes for the dpkg lock (for
+# example unattended-upgrades) instead of failing.
+function apt-noninteractive() {
+    sudo DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none apt-get \
+        -o DPkg::Lock::Timeout=600 \
+        -o Dpkg::Options::=--force-confold \
+        -o Dpkg::Options::=--force-confdef \
+        "$@"
+}
+
+# ID from /etc/os-release, for example ubuntu or debian.
+function os-id() {
+    # shellcheck source=/dev/null
+    (. /etc/os-release && echo "$ID")
+}
+
+function random-password() {
+    head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'
+}
+
+# Fetch and hard reset a git checkout to the default branch of origin.
+function git-reset-to-default() {
+    {
+        git -C "$1" fetch --all &&
+            git -C "$1" remote set-head origin --auto &&
+            git -C "$1" reset --hard origin/HEAD
+    } >> "$LOG" 2>&1
+}
+
 function update-ubuntu() {
     info-message "Updating Ubuntu."
-    info-message "Running apt update."
-    # shellcheck disable=SC2024
-    sudo apt update >> "$LOG" 2>&1
-    info-message "Running apt dist-upgrade."
-    # shellcheck disable=SC2024
-    while ! sudo DEBIAN_FRONTEND=noninteractive apt -y dist-upgrade >> "$LOG" 2>&1; do
-        echo "APT busy. Will retry in 10 seconds."
-        sleep 10
-    done
+    info-message "Running apt-get update."
+    apt-noninteractive update >> "$LOG" 2>&1
+    info-message "Running apt-get dist-upgrade."
+    apt-noninteractive -y dist-upgrade >> "$LOG" 2>&1
 }
 
 # General tools
 function install-general-tools() {
     info-message "Installing general tools."
-    # shellcheck disable=SC2024
-    sudo DEBIAN_FRONTEND=noninteractive apt -y -qq install \
+    apt-noninteractive -y -qq install \
         ascii \
         bsdgames \
         build-essential \
@@ -70,26 +117,20 @@ function install-general-tools() {
         whois \
         wswedish \
         zip >> "$LOG" 2>&1
-    # shellcheck disable=SC2024
-    sudo DEBIAN_FRONTEND=noninteractive apt -y -qq install \
-        unrar >> "${LOG}" 2>&1 ||
-        sudo DEBIAN_FRONTEND=noninteractive apt -y -qq install \
-            unrar-free >> "${LOG}" 2>&1
+    apt-noninteractive -y -qq install unrar >> "$LOG" 2>&1 ||
+        apt-noninteractive -y -qq install unrar-free >> "$LOG" 2>&1
 }
 
 # Tools for Vmware
 function install-vmware-tools() {
     info-message "Installing tools for VMware."
-    # shellcheck disable=SC2024
-    sudo apt -y -qq install \
-        open-vm-tools-desktop >> "$LOG" 2>&1
+    apt-noninteractive -y -qq install open-vm-tools-desktop >> "$LOG" 2>&1
 }
 
 function install-apt-remnux() {
     info-message "Installing apt-packages for REMnux."
     # sleuthkit provides hfind(1)
-    # shellcheck disable=SC2024
-    sudo apt -y -qq install \
+    apt-noninteractive -y -qq install \
         mpack \
         sleuthkit \
         testdisk \
@@ -99,8 +140,7 @@ function install-apt-remnux() {
 function install-apt-arkime() {
     info-message "Installing apt-packages for Arkime."
     echo "wireshark-common wireshark-common/install-setuid boolean true" | sudo debconf-set-selections
-    # shellcheck disable=SC2024
-    DEBIAN_FRONTEND=noninteractive sudo apt -y -qq install \
+    apt-noninteractive -y -qq install \
         bash-completion \
         cifs-utils \
         docker.io \
@@ -116,52 +156,46 @@ function install-apt-arkime() {
         wireshark >> "$LOG" 2>&1
 }
 
-# Install Google Chrome
+# Install Google Chrome (only available for x86_64), Chromium on arm64.
 function install-google-chrome() {
     if [[ "$(uname -m)" == "aarch64" ]]; then
         if ! dpkg --status chromium-browser > /dev/null 2>&1; then
             info-message "Installing chromium."
-            # shellcheck disable=SC2024
-            DEBIAN_FRONTEND=noninteractive sudo apt -y -qq install chromium-browser >> "$LOG" 2>&1
+            apt-noninteractive -y -qq install chromium-browser >> "$LOG" 2>&1
         fi
-    else
-        if ! dpkg --status google-chrome-stable > /dev/null 2>&1; then
-            info-message "Installing Google Chrome."
-            cd /tmp || error-exit-message "Couldn't cd /tmp in install-google-chrome."
-            wget https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb >> "$LOG" 2>&1
-            # shellcheck disable=SC2024
-            sudo dpkg -i google-chrome-stable_current_amd64.deb >> "$LOG" 2>&1 || true
-            # shellcheck disable=SC2024
-            sudo apt -qq -f -y install >> "$LOG" 2>&1
-            rm -f google-chrome-stable_current_amd64.deb
-        fi
+    elif ! dpkg --status google-chrome-stable > /dev/null 2>&1; then
+        info-message "Installing Google Chrome."
+        local tmp_dir
+        tmp_dir=$(mktemp -d)
+        curl -fsSL -o "$tmp_dir/google-chrome-stable_current_amd64.deb" \
+            https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+        apt-noninteractive -y -qq install "$tmp_dir/google-chrome-stable_current_amd64.deb" >> "$LOG" 2>&1
+        rm -rf "$tmp_dir"
     fi
 }
 
 # Install geoip
 function install-geoip() {
     if ! dpkg --status geoip-bin > /dev/null 2>&1; then
-        if test -e /etc/os-release && grep "Debian" /etc/os-release > /dev/null; then
+        if [[ "$(os-id)" == "debian" ]]; then
+            apt-noninteractive -y install software-properties-common >> "$LOG" 2>&1
             # shellcheck disable=SC2024
-            DEBIAN_FRONTEND=noninteractive sudo apt install software-properties-common -y >> "$LOG" 2>&1
-            # shellcheck disable=SC2024
-            DEBIAN_FRONTEND=noninteractive sudo apt-add-repository -y contrib non-free-firmware >> "$LOG" 2>&1
+            sudo apt-add-repository -y contrib non-free-firmware >> "$LOG" 2>&1
         fi
         info-message "Installing geoip."
-        # shellcheck disable=SC2024
-        sudo apt -y -qq install \
+        apt-noninteractive -y -qq install \
             geoip-bin \
             geoip-database \
             geoipupdate \
             mmdb-bin \
             python3-geoip \
             python3-geoip2 >> "$LOG" 2>&1
-        # Don't update due to new requirement for account login.
         info-message "Update geoip database."
         read -r -p "Update your Maxmind key. Click enter to open the configuration file in vim."
         sudo vim /etc/GeoIP.conf
         # shellcheck disable=SC2024
-        sudo /usr/bin/geoipupdate >> "$LOG" 2>&1
+        sudo /usr/bin/geoipupdate >> "$LOG" 2>&1 ||
+            error-message "geoipupdate failed, check the key in /etc/GeoIP.conf."
     fi
 }
 
@@ -174,29 +208,16 @@ function update-geoip() {
 # Create common directories
 function create-common-directories() {
     info-message "Create basic directory structure."
-    if [ ! -d ~/src ]; then
-        mkdir -p ~/src/bin
-    fi
-
-    if [ ! -d ~/src/git ]; then
-        mkdir -p ~/src/git
-    fi
-
-    if [ ! -d ~/src/python ]; then
-        mkdir -p ~/src/python
-    fi
+    mkdir -p ~/src/bin ~/src/git ~/src/python
 }
 
-# Create docker directories.
+# Create docker directories used by the aliases in .remnux_aliases. The
+# containers run as another user, so the directories are world writable.
 function create-docker-directories() {
-    if [ ! -d ~/docker ]; then
-        info-message "Create docker directory structure."
-        mkdir -p ~/docker
-    fi
-
-    for dir in pescanner radare2 mastiff thug v8 viper; do
-        if [ ! -d ~/docker/$dir ]; then
-            mkdir ~/docker/$dir
+    local dir
+    for dir in radare2 thug; do
+        if [[ ! -d ~/docker/$dir ]]; then
+            mkdir -p ~/docker/$dir
             chmod 777 ~/docker/$dir
         fi
     done
@@ -208,7 +229,7 @@ function create-cases-not-mounted() {
         # Check if already mounted
         if ! mount | grep /cases | grep ^.host > /dev/null; then
             info-message "Create /cases/not-mounted."
-            [[ ! -d /cases ]] && sudo mkdir /cases
+            [[ -d /cases ]] || sudo mkdir /cases
             sudo chown "$USER" /cases
             touch /cases/not-mounted
         fi
@@ -217,16 +238,12 @@ function create-cases-not-mounted() {
 
 # Cleanup functions
 function cleanup-remnux() {
-    if [[ -e ~/examples.desktop ]]; then
-        info-message "Clean up folders and files."
-        rm -f ~/examples.desktop
-    fi
     if [[ -e ~/Desktop/REMnux\ Cheat\ Sheet ]]; then
         info-message "Clean Desktop."
-        [ ! -d ~/Documents/Remnux ] && mkdir -p ~/Documents/Remnux
-        [ -e ~/Desktop/REMnux\ Docs ] && mv -f ~/Desktop/REMnux\ Docs ~/Documents/Remnux/
-        [ -e ~/Desktop/REMnux\ Tools\ Sheet ] && mv -f ~/Desktop/REMnux\ Tools\ Sheet ~/Documents/Remnux/
-        [ -e ~/Desktop/REMnux\ Cheat\ Sheet ] && mv -f ~/Desktop/REMnux\ Cheat\ Sheet ~/Documents/Remnux/
+        mkdir -p ~/Documents/Remnux
+        [[ ! -e ~/Desktop/REMnux\ Docs ]] || mv -f ~/Desktop/REMnux\ Docs ~/Documents/Remnux/
+        [[ ! -e ~/Desktop/REMnux\ Tools\ Sheet ]] || mv -f ~/Desktop/REMnux\ Tools\ Sheet ~/Documents/Remnux/
+        [[ ! -e ~/Desktop/REMnux\ Cheat\ Sheet ]] || mv -f ~/Desktop/REMnux\ Cheat\ Sheet ~/Documents/Remnux/
         if [[ ! -e ~/Desktop/cases ]]; then
             ln -s /cases ~/Desktop/cases || true
         fi
@@ -236,75 +253,63 @@ function cleanup-remnux() {
     fi
 }
 
-function cleanup-arkime() {
-    if [[ -e ~/examples.desktop ]]; then
-        info-message "Clean up folders and files."
-        rm -f ~/examples.desktop
-        rm -f ~/arkime*
-    fi
-}
-
-function remove-old() {
-    # Fixes from https://github.com/sans-dfir/sift/issues/106#issuecomment-251566412
-    if [[ -e /etc/apt/sources.list.d/google-chrome.list ]]; then
-        info-message "Remove old versions of Chrome."
-        sudo rm -f /etc/apt/sources.list.d/google-chrome.list*
-    fi
-
-    # Remove old wireshark. Caused errors during update
-    # shellcheck disable=SC2024
-    if dpkg -l wireshark | grep 1.12 >> "$LOG" 2>&1; then
-        info-message "Remove old versions of wireshark."
-        sudo apt -y -qq remove wireshark >> "$LOG" 2>&1
-    fi
-}
-
 # Install single file scripts
 
-# https://testssl.sh/
+# https://testssl.sh/ - a checkout of the pinned tag, since testssl.sh needs
+# the files in etc/ next to it.
 function install-testssl() {
-    echo "install-testssl" >> "$LOG" 2>&1
-    if [[ ! -e ~/src/bin/testssl.sh ]]; then
-        wget -q -O ~/src/bin/testssl.sh \
-            https://testssl.sh/testssl.sh >> "$LOG" 2>&1
-        chmod +x ~/src/bin/testssl.sh
-        info-message "Installed testssl.sh."
+    local dir=~/src/testssl.sh
+    if [[ -d "$dir" && "$(git -C "$dir" rev-parse HEAD 2> /dev/null)" == "$TESTSSL_COMMIT" ]]; then
+        return
     fi
+    rm -rf "$dir"
+    git clone --quiet --depth 1 --branch "v${TESTSSL_VERSION}" \
+        https://github.com/testssl/testssl.sh.git "$dir" >> "$LOG" 2>&1
+    if [[ "$(git -C "$dir" rev-parse HEAD)" != "$TESTSSL_COMMIT" ]]; then
+        rm -rf "$dir"
+        error-exit-message "Tag v${TESTSSL_VERSION} of testssl.sh doesn't point to $TESTSSL_COMMIT."
+    fi
+    mkdir -p ~/src/bin
+    ln -sf "$dir/testssl.sh" ~/src/bin/testssl.sh
+    info-message "Installed testssl.sh $TESTSSL_VERSION."
 }
 
 function update-testssl() {
-    info-message "Update testssl.sh."
-    rm -f ~/src/bin/testssl.sh
     install-testssl
 }
 
 # https://github.com/brendangregg/Chaosreader
 function install-chaosreader() {
-    echo "install-chaosreader" >> "$LOG" 2>&1
-    if [[ ! -e ~/src/bin/chaosreader ]]; then
-        wget -q -O ~/src/bin/chaosreader \
-            https://raw.githubusercontent.com/brendangregg/Chaosreader/master/chaosreader >> "$LOG" 2>&1
-        chmod +x ~/src/bin/chaosreader
-        info-message "Installed chaosreader."
+    local target=~/src/bin/chaosreader
+    if [[ -e "$target" ]] && echo "$CHAOSREADER_SHA256  $target" | sha256sum --check --status; then
+        return
     fi
+    local tmp_dir
+    tmp_dir=$(mktemp -d)
+    curl -fsSL -o "$tmp_dir/chaosreader" \
+        "https://raw.githubusercontent.com/brendangregg/Chaosreader/${CHAOSREADER_COMMIT}/chaosreader"
+    if ! echo "$CHAOSREADER_SHA256  $tmp_dir/chaosreader" | sha256sum --check --status; then
+        rm -rf "$tmp_dir"
+        error-exit-message "SHA256 mismatch for chaosreader."
+    fi
+    mkdir -p ~/src/bin
+    install -m 755 "$tmp_dir/chaosreader" "$target"
+    rm -rf "$tmp_dir"
+    info-message "Installed chaosreader."
 }
 
 function update-chaosreader() {
-    info-message "Update chaosreader."
-    rm -f ~/src/bin/chaosreader
     install-chaosreader
 }
 
 # https://github.com/bontchev/pcodedmp
 function install-pcodedmp() {
-    echo "install-pcodedmp" >> "$LOG" 2>&1
     if [[ ! -d ~/src/python/pcodedmp ]]; then
         {
             git clone --quiet https://github.com/bontchev/pcodedmp.git \
                 ~/src/python/pcodedmp
             mkvirtualenv pcodedmp || true
-            pip install --upgrade pip setuptools
-            pip install oletools
+            pip install "${PCODEDMP_PIP[@]}"
         } >> "$LOG" 2>&1
         deactivate || true
         info-message "Installed pcodedmp."
@@ -314,9 +319,9 @@ function install-pcodedmp() {
 function update-pcodedmp() {
     if [[ -d ~/src/python/pcodedmp ]]; then
         workon pcodedmp || true
-        cd ~/src/python/pcodedmp || error-exit-message "Couldn't cd into update-pcodedmp."
-        git fetch --all >> "$LOG" 2>&1
-        git reset --hard origin/master >> "$LOG" 2>&1
+        git-reset-to-default ~/src/python/pcodedmp ||
+            error-message "Couldn't update the pcodedmp checkout."
+        pip install "${PCODEDMP_PIP[@]}" >> "$LOG" 2>&1
         deactivate || true
         info-message "Updated pcodedmp."
     fi
@@ -324,14 +329,12 @@ function update-pcodedmp() {
 
 # https://github.com/ChrisTruncer/Just-Metadata
 function install-just-metadata() {
-    echo "install-just-metadata" >> "$LOG" 2>&1
     if [[ ! -d ~/src/python/just-metadata ]]; then
         {
             git clone --quiet https://github.com/ChrisTruncer/Just-Metadata.git \
                 ~/src/python/just-metadata
             mkvirtualenv just-metadata || true
-            pip install --upgrade pip setuptools
-            pip install ipwhois requests shodan netaddr
+            pip install "${JUST_METADATA_PIP[@]}"
         } >> "$LOG" 2>&1
         deactivate || true
         info-message "Installed just-metadata."
@@ -341,13 +344,9 @@ function install-just-metadata() {
 function update-just-metadata() {
     if [[ -d ~/src/python/just-metadata ]]; then
         workon just-metadata || true
-        cd ~/src/python/just-metadata || error-exit-message "Couldn't cd into update-just-metadata."
-        {
-            git fetch --all
-            git reset --hard origin/master
-            pip install --upgrade pip setuptools
-            pip install --upgrade ipwhois requests shodan netaddr
-        } >> "$LOG" 2>&1
+        git-reset-to-default ~/src/python/just-metadata ||
+            error-message "Couldn't update the just-metadata checkout."
+        pip install "${JUST_METADATA_PIP[@]}" >> "$LOG" 2>&1
         deactivate || true
         info-message "Updated just-metadata."
     fi
@@ -355,17 +354,14 @@ function update-just-metadata() {
 
 # Update git repositories
 function update-git-repositories() {
-    cd ~/src/git || exit 1
+    local repo
     info-message "Update git repositories."
     shopt -s nullglob
-    for repo in *; do
-        info-message "Updating $repo."
-        (
-            cd "$repo" || error-exit-message "Couldn't cd into update-git-repositories"
-            git fetch --all >> "$LOG" 2>&1
-            git reset --hard origin/master >> "$LOG" 2>&1
-        )
+    for repo in ~/src/git/*/; do
+        info-message "Updating $(basename "$repo")."
+        git-reset-to-default "$repo" || error-message "Couldn't update $repo."
     done
+    shopt -u nullglob
     info-message "Updated git repositories."
 }
 
@@ -376,7 +372,7 @@ function install-remnux() {
         info-message "Start installation of Remnux."
         local tmp_dir
         tmp_dir=$(mktemp -d)
-        wget --quiet -O "$tmp_dir/remnux" "$REMNUX_INSTALLER_URL" ||
+        curl -fsSL -o "$tmp_dir/remnux" "$REMNUX_INSTALLER_URL" ||
             error-exit-message "Couldn't download $REMNUX_INSTALLER_URL."
         if ! echo "$REMNUX_INSTALLER_SHA256  $tmp_dir/remnux" | sha256sum --check --status; then
             rm -rf "$tmp_dir"
@@ -385,10 +381,11 @@ function install-remnux() {
         chmod +x "$tmp_dir/remnux"
         sudo mv "$tmp_dir/remnux" /usr/local/bin/remnux
         rm -rf "$tmp_dir"
-        sudo apt install -y gnupg
+        apt-noninteractive -y install gnupg >> "$LOG" 2>&1
         sudo systemctl stop ssh.service
         sudo /usr/local/bin/remnux install --user="$USER"
         sudo systemctl start ssh.service
+        mkdir -p ~/.config
         touch ~/.config/.remnux
         info-message "Remnux installation finished."
     fi
@@ -400,71 +397,116 @@ function install-arkime() {
     install-nfa
 }
 
+# Random password for the Arkime api user, used by nfa. Created on first use.
+function arkime-api-password() {
+    local file="$HOME/.config/arkime-api-password"
+    if [[ ! -s "$file" ]]; then
+        mkdir -p "$HOME/.config"
+        (umask 077 && random-password > "$file")
+    fi
+    cat "$file"
+}
+
+# Set ARKIME_ADMIN_PASSWORD from the environment or by asking for it.
+function read-arkime-admin-password() {
+    if [[ -n "${ARKIME_ADMIN_PASSWORD:-}" ]]; then
+        return
+    fi
+    local again
+    while true; do
+        read -r -s -p "Password for the Arkime admin user: " ARKIME_ADMIN_PASSWORD
+        echo
+        read -r -s -p "Repeat the password: " again
+        echo
+        if [[ -n "$ARKIME_ADMIN_PASSWORD" && "$ARKIME_ADMIN_PASSWORD" == "$again" ]]; then
+            return
+        fi
+        echo "The passwords are empty or don't match, try again."
+    done
+}
+
 function install-nfa() {
     if [[ ! -e ~/.config/.nfa ]]; then
         info-message "Start installation of nfa for Arkime."
 
-        cd || exit
-        git clone https://github.com/reuteras/nfa.git > /dev/null 2>&1
-        cd nfa || exit
+        [[ -d ~/nfa ]] || git clone --quiet https://github.com/reuteras/nfa.git ~/nfa >> "$LOG" 2>&1
+        cd ~/nfa || error-exit-message "Couldn't cd to ~/nfa."
         make apt-install >> "$LOG" 2>&1
         make install >> "$LOG" 2>&1
-        cp "${HOME}/remnux-tools/files/nfa-config.ini" "${HOME}/nfa/config.ini"
+        cp "$REPO_DIR/files/nfa-config.ini" ~/nfa/config.ini
+        sed -i -e "s/^password = .*/password = $(arkime-api-password)/" ~/nfa/config.ini
 
         info-message "Start nfa for Arkime."
         screen -dm -S nfa bash -c "make run"
         info-message "Add automatic start of nfa for Arkime to current user crontab."
-        echo "@reboot cd $HOME/nfa && screen -dm -S nfa bash -c 'make run'" | crontab -
+        local entry="@reboot cd $HOME/nfa && screen -dm -S nfa bash -c 'make run'"
+        {
+            crontab -l 2> /dev/null | grep -vF "$entry" || true
+            echo "$entry"
+        } | crontab -
 
-        [ ! -d "${HOME}/.config" ] && mkdir "${HOME}/.config"
-        touch "${HOME}/.config/.nfa"
+        mkdir -p ~/.config
+        touch ~/.config/.nfa
         info-message "Installation of nfa for Arkime finished."
         cd || exit
     fi
 }
 
+# Name of the Arkime package for this OS and architecture, for example
+# arkime_6.9.2-1.ubuntu2404_amd64.deb.
+function arkime-deb-name() {
+    local arch dist
+    case "$(uname -m)" in
+    aarch64) arch="arm64" ;;
+    *) arch="amd64" ;;
+    esac
+    # shellcheck source=/dev/null
+    dist=$(. /etc/os-release && echo "${ID}${VERSION_ID//./}")
+    echo "arkime_${ARKIME_VERSION}-1.${dist}_${arch}.deb"
+}
+
+# Download the pinned Arkime package, check it against files/arkime.sha256
+# and install it with its dependencies.
+function install-arkime-deb() {
+    local deb tmp_dir checksum
+    deb=$(arkime-deb-name)
+    checksum=$(awk -v f="$deb" '$2 == f' "$ARKIME_CHECKSUMS")
+    if [[ -z "$checksum" ]]; then
+        error-exit-message "No checksum for $deb in $ARKIME_CHECKSUMS (unsupported OS?)."
+    fi
+    tmp_dir=$(mktemp -d)
+    curl -fsSL -o "$tmp_dir/$deb" \
+        "https://github.com/arkime/arkime/releases/download/v${ARKIME_VERSION}/${deb}" ||
+        error-exit-message "Couldn't download $deb."
+    if ! (cd "$tmp_dir" && echo "$checksum" | sha256sum --check --status); then
+        rm -rf "$tmp_dir"
+        error-exit-message "SHA256 mismatch for $deb."
+    fi
+    apt-noninteractive -y install "$tmp_dir/$deb" >> "$LOG" 2>&1
+    rm -rf "$tmp_dir"
+}
+
+function wait-for-elasticsearch() {
+    for _ in $(seq 60); do
+        if curl -fsS http://127.0.0.1:9200/_cluster/health > /dev/null 2>&1; then
+            return 0
+        fi
+        sleep 5
+    done
+    error-exit-message "Elasticsearch didn't start within 5 minutes."
+}
+
 function install-arkime-common() {
     if [[ ! -e ~/.config/.arkime ]]; then
         info-message "Start installation of Arkime."
-        if [[ "$(uname -m)" == "aarch64" ]]; then
-            ARCH="arm64"
-        else
-            ARCH="amd64"
-        fi
+        read-arkime-admin-password
 
-        if test -f /etc/os-release && grep "Debian" /etc/os-release > /dev/null; then
-            OS="Debian"
-        else
-            OS="Ubuntu"
-        fi
+        apt-noninteractive -y -qq install default-jre screen >> "$LOG" 2>&1
+        install-arkime-deb
 
-        if [[ "${OS}" == "Debian" ]]; then
-            # shellcheck source=/dev/null
-            source /etc/os-release
-            URL="https://github.com/arkime/arkime/releases/download/v${ARKIME_VERSION}/arkime_${ARKIME_VERSION}-1.debian${VERSION_ID}_${ARCH}.deb"
-            DEB="arkime_${ARKIME_VERSION}-1.debian${VERSION_ID}_${ARCH}.deb"
-            USERGROUP="user:user"
-        else
-            URL="https://github.com/arkime/arkime/releases/download/v${ARKIME_VERSION}/arkime_${ARKIME_VERSION}-1.ubuntu2204_${ARCH}.deb"
-            DEB="arkime_${ARKIME_VERSION}-1.ubuntu2204_${ARCH}.deb"
-            USERGROUP="malware:malware"
-        fi
-        {
-            DEBIAN_FRONTEND=noninteractive sudo apt -y -qq install \
-                default-jre \
-                screen
-            wget --quiet "$URL"
-            sudo dpkg --install "$DEB" || true
-            sudo apt -y --fix-broken install
-            rm -f "$DEB"
-        } >> "$LOG" 2>&1
-
-        sudo touch /opt/arkime/etc/config-local.ini
-        sudo curl -s -o /opt/arkime/etc/cacert.pem https://curl.se/ca/cacert.pem
-        sudo chown "$USERGROUP" /opt/arkime/etc/config-local.ini
         {
             echo '[default]'
-            echo "caTrustFile=/opt/arkime/etc/cacert.pem"
+            echo "caTrustFile=/etc/ssl/certs/ca-certificates.crt"
             echo "cronQueries=true"
             echo "magicMode=both"
             echo "maxReqBody=0"
@@ -492,10 +534,13 @@ function install-arkime-common() {
             echo "[headers-http-response]"
             echo "location=type:string"
             echo "server=type:string"
-        } > /opt/arkime/etc/config-local.ini
+        } | sudo tee /opt/arkime/etc/config-local.ini > /dev/null
+        sudo chown "$USER:$(id -gn)" /opt/arkime/etc/config-local.ini
+
         info-message "Change defaults for Configure script for Arkime"
-        ARKIME_INTERFACE=$(ip addr | grep ens | grep "state UP" | cut -f2 -d: | sed -e "s/ //g")
-        ARKIME_PASSWORD="password"
+        ARKIME_INTERFACE=$(ip route show default | awk '{print $5; exit}')
+        # Used by Arkime to encrypt passwords and S2S traffic, never typed.
+        ARKIME_PASSWORD=$(random-password)
         ARKIME_ELASTICSEARCH="http://localhost:9200"
         export ARKIME_INTERFACE ARKIME_PASSWORD ARKIME_ELASTICSEARCH
         sudo sed -i -e "s/ARKIME_INET=not-set/ARKIME_INET=no/" /opt/arkime/bin/Configure
@@ -516,47 +561,58 @@ function install-arkime-common() {
         sudo sed -i -e "s/#geoLite/geoLite/" /opt/arkime/etc/config.ini
 
         info-message "Start elasticsearch.service"
-        {
-            sudo systemctl start elasticsearch.service
-            sudo systemctl enable elasticsearch.service
-        } >> "$LOG" 2>&1
-        sleep 30
+        # shellcheck disable=SC2024
+        sudo systemctl enable --now elasticsearch.service >> "$LOG" 2>&1
+        wait-for-elasticsearch
         info-message "Init elasticsearch.service"
         echo "INIT" | /opt/arkime/db/db.pl http://127.0.0.1:9200 init
         info-message "Add users admin and api to arkime"
-        /opt/arkime/bin/arkime_add_user.sh admin "Admin User" password --admin --email >> "$LOG" 2>&1
-        /opt/arkime/bin/arkime_add_user.sh api "API account" password --email >> "$LOG" 2>&1
+        /opt/arkime/bin/arkime_add_user.sh admin "Admin User" "$ARKIME_ADMIN_PASSWORD" --admin --email >> "$LOG" 2>&1
+        /opt/arkime/bin/arkime_add_user.sh api "API account" "$(arkime-api-password)" --email >> "$LOG" 2>&1
+        info-message "The api user's password is in ~/.config/arkime-api-password."
 
         info-message "Create bin directory and add start-arkime.sh script."
-        [ ! -d "${HOME}/bin" ] && mkdir -p "${HOME}/bin"
-        cp "${HOME}/remnux-tools/files/start-arkime.sh" "${HOME}/bin/start-arkime.sh"
-        cp "${HOME}/remnux-tools/files/download-test-pcaps.sh" "${HOME}/bin/download-test-pcaps.sh"
-        cp "${HOME}/remnux-tools/files/add-pcaps.sh" "${HOME}/bin/add-pcaps.sh"
-        sudo cp "${HOME}/remnux-tools/files/wise.ini" "/opt/arkime/etc/wise.ini"
+        mkdir -p ~/bin
+        cp "$REPO_DIR/files/start-arkime.sh" ~/bin/start-arkime.sh
+        cp "$REPO_DIR/files/download-test-pcaps.sh" ~/bin/download-test-pcaps.sh
+        cp "$REPO_DIR/files/add-pcaps.sh" ~/bin/add-pcaps.sh
+        sudo cp "$REPO_DIR/files/wise.ini" /opt/arkime/etc/wise.ini
         # shellcheck disable=SC2024
         sudo systemctl restart arkimewise.service >> "$LOG" 2>&1
-        sudo cp "${HOME}/remnux-tools/files/valueactions-nfa.ini" "/opt/arkime/etc/valueactions-nfa.ini"
-        sudo cp "${HOME}/remnux-tools/files/valueactions-otx.ini" "/opt/arkime/etc/valueactions-otx.ini"
-        sudo cp "${HOME}/remnux-tools/files/valueactions-spur.ini" "/opt/arkime/etc/valueactions-spur.ini"
-        sudo cp "${HOME}/remnux-tools/files/valueactions-virustotal.ini" "/opt/arkime/etc/valueactions-virustotal.ini"
+        local file
+        for file in valueactions-nfa.ini valueactions-otx.ini valueactions-spur.ini valueactions-virustotal.ini; do
+            sudo cp "$REPO_DIR/files/$file" "/opt/arkime/etc/$file"
+        done
 
         info-message "Enable and start arkimeviewer."
-        {
-            sudo systemctl enable arkimeviewer.service
-            sudo systemctl start arkimeviewer.service
-        } >> "$LOG" 2>&1
+        # shellcheck disable=SC2024
+        sudo systemctl enable --now arkimeviewer.service >> "$LOG" 2>&1
 
-        [ ! -d "${HOME}/.config" ] && mkdir "${HOME}/.config"
-        touch "${HOME}/.config/.arkime"
+        mkdir -p ~/.config
+        touch ~/.config/.arkime
         info-message "Arkime installation finished."
         cd || exit
     fi
 }
 
+# Upgrade Arkime when ARKIME_VERSION is newer than the installed package.
 function update-arkime() {
-    info-message "Start Arkime upgrade."
-    info-message "   ## NOTHING TODO ##"
-    info-message "Arkime upgrade finished."
+    local installed
+    # shellcheck disable=SC2016
+    installed=$(dpkg-query -W -f='${Version}' arkime 2> /dev/null || true)
+    if [[ "$installed" == "${ARKIME_VERSION}-1" ]]; then
+        info-message "Arkime $ARKIME_VERSION is already installed."
+        return
+    fi
+    info-message "Upgrade Arkime from ${installed:-nothing} to $ARKIME_VERSION."
+    install-arkime-deb
+    # shellcheck disable=SC2024
+    sudo systemctl restart arkimewise.service arkimeviewer.service >> "$LOG" 2>&1
+    if systemctl is-active --quiet arkimecapture.service; then
+        sudo systemctl restart arkimecapture.service
+    fi
+    info-message "If the release notes ask for a database upgrade, run:"
+    info-message "/opt/arkime/db/db.pl http://127.0.0.1:9200 upgrade"
 }
 
 # Suricata
@@ -564,8 +620,11 @@ function install-suricata() {
     if [[ ! -e ~/.config/.suricata ]]; then
         info-message "Start installation of Suricata."
         {
-            sudo add-apt-repository -y -u ppa:oisf/suricata-stable
-            DEBIAN_FRONTEND=noninteractive sudo apt -y -qq install suricata
+            # The OISF PPA only exists for Ubuntu, Debian uses its own package.
+            if [[ "$(os-id)" == "ubuntu" ]]; then
+                sudo add-apt-repository -y -u ppa:oisf/suricata-stable
+            fi
+            apt-noninteractive -y -qq install suricata
             sudo suricata-update
             sudo suricata-update update-sources
             sudo suricata-update enable-source oisf/trafficid
@@ -577,22 +636,22 @@ function install-suricata() {
             sudo suricata-update enable-source tgreen/hunting
             sudo suricata-update enable-source etnetera/aggressive
             sudo suricata-update enable-source pawpatrules
-            sudo cp "${HOME}/remnux-tools/files/disable.conf" "/etc/suricata/disable.conf"
-            sudo cp "${HOME}/remnux-tools/files/suricata.yaml" "/etc/suricata/suricata.yaml"
-            sudo cp "${HOME}/remnux-tools/files/update.yaml" "/etc/suricata/update.yaml"
+            sudo cp "$REPO_DIR/files/disable.conf" /etc/suricata/disable.conf
+            sudo cp "$REPO_DIR/files/suricata.yaml" /etc/suricata/suricata.yaml
+            sudo cp "$REPO_DIR/files/update.yaml" /etc/suricata/update.yaml
             sudo suricata-update
         } >> "$LOG" 2>&1
+        mkdir -p ~/.config
+        touch ~/.config/.suricata
         info-message "Suricata installation finished."
     fi
 }
 
 function install-vmbin() {
-    info-message "Installing vmbin"
     if [[ ! -d ~/src/vmbin ]]; then
-        [[ -d ~/src ]] || mkdir ~/src
-        cd ~/src || exit
-        git clone https://github.com/reuteras/vmbin.git >> "$LOG" 2>&1
-        cd || exit
+        info-message "Installing vmbin"
+        mkdir -p ~/src
+        git clone --quiet https://github.com/reuteras/vmbin.git ~/src/vmbin >> "$LOG" 2>&1
+        info-message "Done installing vmbin"
     fi
-    info-message "Done installing vmbin"
 }

@@ -1,14 +1,16 @@
-.PHONY: clean dotfiles install test update
+.PHONY: all clean dotfiles install install-arkime install-remnux test update update-arkime update-remnux
+
+DOTFILES := .bashrc .vimrc
 
 all:
-	@echo "Select one of the targets clean, dotfiles, install or update."
+	@echo "Select one of the targets clean, dotfiles, install, install-arkime, test, update or update-arkime."
 
 clean:
 	./bin/clean.sh
 
 dotfiles:
-	cp .bashrc ~/ && chmod 600 ~/.bashrc
-	cp .vimrc ~/ && chmod 600 ~/.vimrc
+	for file in $(DOTFILES); do install -m 600 "$$file" "$$HOME/$$file"; done
+	mkdir -p "$$HOME/.vim/.undo"
 
 install: install-remnux
 
@@ -19,7 +21,7 @@ install-remnux:
 	./bin/setup-remnux.sh
 
 test:
-	shellcheck -f checkstyle bin/*.sh > checkstyle.out || true
+	shellcheck bin/*.sh files/*.sh .bashrc .remnux_aliases .arkime_aliases
 
 update: update-remnux
 
