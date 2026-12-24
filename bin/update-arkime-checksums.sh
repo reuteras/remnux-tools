@@ -1,7 +1,8 @@
 #!/bin/bash
 # Regenerate files/arkime.sha256 for ARKIME_VERSION in bin/common.sh from the
-# SHA256 digests GitHub publishes for the release assets. Run it after
-# Renovate bumps ARKIME_VERSION and commit the result in the same PR.
+# SHA256 digests GitHub publishes for the release assets. Renovate normally
+# does this itself (scripts/arkime-checksums.js in renovate-config-github);
+# run this after changing ARKIME_VERSION by hand or if Renovate failed.
 # Needs the GitHub CLI (gh).
 
 set -euo pipefail

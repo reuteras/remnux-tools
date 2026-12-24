@@ -1,7 +1,7 @@
 #!/bin/bash
 
-# Tracked by Renovate (renovate.json). After a bump, regenerate the checksums
-# in files/arkime.sha256 with bin/update-arkime-checksums.sh; CI fails until
+# Tracked by Renovate (renovate.json), which also updates files/arkime.sha256.
+# If that fails, run bin/update-arkime-checksums.sh; CI fails until
 # they match the version.
 ARKIME_VERSION="6.9.3"
 
