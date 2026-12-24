@@ -3,7 +3,7 @@
 # Tracked by Renovate (renovate.json). After a bump, regenerate the checksums
 # in files/arkime.sha256 with bin/update-arkime-checksums.sh; CI fails until
 # they match the version.
-ARKIME_VERSION="6.9.2"
+ARKIME_VERSION="6.9.3"
 
 # REMnux installer (https://docs.remnux.org/install-distro/install-from-scratch).
 # Tracked by .github/workflows/remnux-installer.yml - review the diff of
