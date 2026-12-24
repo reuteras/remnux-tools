@@ -34,7 +34,7 @@ The script asks for a password for the Arkime `admin` user, or reads it from `AR
 
 Update with `make update-arkime`. It installs the version in `ARKIME_VERSION` in _bin/common.sh_ if it is newer than the installed one.
 
-The Arkime package is checked against _files/arkime.sha256_. Renovate opens a PR when a new Arkime release is available; run `bin/update-arkime-checksums.sh` on that branch and commit the result, otherwise CI fails.
+The Arkime package is checked against _files/arkime.sha256_. Renovate opens a PR with the new version and checksums when a new Arkime release is available. If CI fails because the checksums weren't updated, run `bin/update-arkime-checksums.sh` on that branch and commit the result.
 
 Test Suricata functionality with:
 

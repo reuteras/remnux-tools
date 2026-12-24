@@ -22,6 +22,21 @@
     "minimumReleaseAge": "7 days",
     "packageRules": [
         {
+            "description": "Update files/arkime.sha256 in the same PR; the script is in reuteras/renovate-config-github",
+            "matchDepNames": [
+                "arkime/arkime"
+            ],
+            "postUpgradeTasks": {
+                "commands": [
+                    "node /renovate-scripts/arkime-checksums.js"
+                ],
+                "fileFilters": [
+                    "files/arkime.sha256"
+                ],
+                "executionMode": "update"
+            }
+        },
+        {
             "matchUpdateTypes": [
                 "major"
             ],

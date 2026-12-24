@@ -38,8 +38,8 @@ jobs:
           # Upstream REMnux installer, kept byte-identical for checksum tracking
           FILTER_REGEX_EXCLUDE: files/remnux-installer
 
-  # Renovate bumps ARKIME_VERSION but can't update the checksums. Fail until
-  # bin/update-arkime-checksums.sh has been run for the new version.
+  # Renovate updates the checksums together with ARKIME_VERSION. Fail if it
+  # didn't; bin/update-arkime-checksums.sh does the same by hand.
   arkime-checksums:
     name: Arkime checksums match ARKIME_VERSION
     runs-on: ubuntu-latest
