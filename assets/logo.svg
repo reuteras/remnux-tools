@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>remnux-tools</title>
+  <rect width="512" height="512" fill="#4b5320"/>
+  <circle cx="224" cy="224" r="152" fill="#ffffff"/>
+  <path d="M340 340 L428 428" fill="none" stroke="#f5b83d" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M188 208 L130 172 M188 247 L130 247 M188 280 L130 316 M260 208 L318 172 M260 247 L318 247 M260 280 L318 316 M202 157 L181 121 M246 157 L267 121" fill="none" stroke="#4b5320" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="224" cy="244" rx="59" ry="84" fill="#4b5320"/>
+  <circle cx="224" cy="163" r="35" fill="#4b5320"/>
+  <path d="M176 195 H272 M224 195 V327" fill="none" stroke="#ffffff" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
