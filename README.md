@@ -1,5 +1,7 @@
 # remnux-tools
 
+<img src="assets/logo.png" alt="remnux-tools icon" width="96">
+
 [![Linter](https://github.com/reuteras/remnux-tools/actions/workflows/linter.yml/badge.svg)](https://github.com/reuteras/remnux-tools/actions/workflows/linter.yml)
 
 This repository contains my scripts to install [REMnux](https://remnux.org) with some added tools. I started this repository to be able to quickly install a new virtual machine with the tools I use or would like to use more often. This way it is easy to maintain the same images on many computers.
