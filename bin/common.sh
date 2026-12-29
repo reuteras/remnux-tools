@@ -755,6 +755,8 @@ function install-suricata() {
             # The OISF PPA only exists for Ubuntu, Debian uses its own package.
             # Debian 12 only has it in backports.
             if [[ "$(os-id)" == "ubuntu" ]]; then
+                # Has add-apt-repository, missing in minimal installations.
+                apt-noninteractive -y -qq install software-properties-common
                 sudo add-apt-repository -y -u ppa:oisf/suricata-stable
                 apt-noninteractive -y -qq install suricata
             elif [[ "$(os-codename)" == "bookworm" ]]; then

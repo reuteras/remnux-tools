@@ -18,7 +18,7 @@ function retry() {
         fi
         sleep 3
     done
-    error-exit-message "Gave up after a minute: $1"
+    error-exit-message "Gave up after a minute: $*"
 }
 
 # viewer <user> <password> <path>
@@ -34,6 +34,9 @@ function pcap-is-imported() {
     viewer admin "$ARKIME_ADMIN_PASSWORD" "/api/sessions?date=-1&expression=tags%3D%3Dimport" |
         jq -e '.recordsFiltered > 0'
 }
+
+info-message "Run start-arkime.sh."
+~/bin/start-arkime.sh >> "$LOG" 2>&1
 
 info-message "Check the services."
 for service in elasticsearch arkimeviewer arkimewise arkimecont3xt suricata; do
