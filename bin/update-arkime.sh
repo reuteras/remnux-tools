@@ -22,6 +22,7 @@ update-ubuntu
 update-chaosreader
 update-arkime
 update-geoip
+update-arkime-data
 sudo docker pull reuteras/container-wise
 
 info-message "update-arkime.sh done."

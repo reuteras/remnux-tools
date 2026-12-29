@@ -624,6 +624,18 @@ function patch-arkime-config() {
     replace-in-file "$1" "^#geoLite2" "geoLite2"
 }
 
+# Download the files with MAC vendors and IP registries. Capture doesn't start
+# without oui.txt. The script also runs geoipupdate and fails if there is no
+# Maxmind key, so check for the file instead of the exit status.
+function update-arkime-data() {
+    info-message "Download data files for Arkime."
+    # shellcheck disable=SC2024
+    sudo /opt/arkime/bin/arkime_update_geo.sh >> "$LOG" 2>&1 || true
+    if [[ ! -s /opt/arkime/etc/oui.txt ]]; then
+        error-exit-message "Couldn't download /opt/arkime/etc/oui.txt, needed by Arkime capture."
+    fi
+}
+
 function wait-for-elasticsearch() {
     for _ in $(seq 60); do
         if curl -fsS http://127.0.0.1:9200/_cluster/health > /dev/null 2>&1; then
@@ -691,6 +703,7 @@ function install-arkime-common() {
             sudo -E /opt/arkime/bin/Configure --cont3xt
         } >> "$LOG" 2>&1
         patch-arkime-config /opt/arkime/etc/config.ini
+        update-arkime-data
 
         info-message "Start elasticsearch.service"
         # shellcheck disable=SC2024

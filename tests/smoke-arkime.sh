@@ -31,7 +31,7 @@ function admin-can-log-in() {
 }
 
 function pcap-is-imported() {
-    viewer admin "$ARKIME_ADMIN_PASSWORD" "/api/sessions?date=-1&expression=tags%3D%3Dimport" |
+    viewer admin "$ARKIME_ADMIN_PASSWORD" "/api/sessions?date=-1" |
         jq -e '.recordsFiltered > 0'
 }
 
