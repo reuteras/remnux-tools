@@ -26,7 +26,7 @@ unit-test:
 	bats tests
 
 lint:
-	shellcheck bin/*.sh files/*.sh tests/*.bats tests/*.sh .bashrc .remnux_aliases .arkime_aliases
+	shellcheck bin/*.sh files/*.sh tests/*.bats tests/*.sh .github/scripts/*.sh .bashrc .remnux_aliases .arkime_aliases
 
 update: update-remnux
 

@@ -236,3 +236,104 @@ deb https://example.com/apt stable main" ]
 255
 1010" ]
 }
+
+@test "setup scripts stop on an unsupported OS before using sudo" {
+    local name
+    for name in remnux arkime; do
+        cp -R "$REPO/bin" "$REPO/files" "$BATS_TEST_TMPDIR"
+        printf '%s\n' 'function os-id() { echo debian; }' 'function os-version() { echo 11; }' \
+            'function arkime-deb-name() { echo arkime_unknown.deb; }' >> "$BATS_TEST_TMPDIR/bin/common.sh"
+        run "$BATS_TEST_TMPDIR/bin/setup-$name.sh"
+        [ "$status" -eq 1 ]
+        [[ "$output" == *"REMnux only supports Ubuntu 24.04, this is debian 11."* ||
+            "$output" == *"No checksum for arkime_unknown.deb"* ]]
+        [ ! -s "$CALLS" ]
+    done
+}
+
+# A copy of the repository with a real git remote. gh is fake: it keeps its
+# state in files and "gh pr create" fails while pr-fails exists.
+setup-tracker() {
+    rm "$FAKES/git"
+    export WORK="$BATS_TEST_TMPDIR/work" STATE="$BATS_TEST_TMPDIR/state"
+    export REMOTE="$BATS_TEST_TMPDIR/remote.git" DEFAULT_BRANCH=main
+    mkdir -p "$WORK/.github" "$STATE"
+    cp -R "$REPO/bin" "$REPO/files" "$WORK"
+    cp -R "$REPO/.github/scripts" "$WORK/.github"
+    git init -q --bare "$REMOTE"
+    git -C "$WORK" init -q -b main
+    git -C "$WORK" add .
+    git -C "$WORK" -c user.name=t -c user.email=t@example.com commit -q -m start
+    printf '%s\n' '#!/usr/bin/env bash' 'CAST_VERSION="v9"' > "$STATE/installer"
+    fake curl 'cp "$STATE/installer" "${@: -2:1}"'
+    fake gh '
+        case "$1 $2" in
+        "pr list") cat "$STATE/pr" 2> /dev/null || true ;;
+        "pr create")
+            [[ ! -e "$STATE/pr-fails" ]] || exit 1
+            echo OPEN > "$STATE/pr"
+            ;;
+        "issue list") cat "$STATE/issue" 2> /dev/null || true ;;
+        "issue create") echo https://example.com/issues/7 | tee "$STATE/issue" ;;
+        "run list") if [[ -e "$STATE/linter" ]]; then echo 1; else echo 0; fi ;;
+        "workflow run") touch "$STATE/linter" ;;
+        esac'
+}
+
+# Every scheduled run has a new checkout.
+run-tracker() {
+    git -C "$WORK" checkout -q -f main
+    git -C "$WORK" branch --list "remnux-installer/*" | xargs -r git -C "$WORK" branch -q -D
+    : > "$CALLS"
+    run "$WORK/.github/scripts/track-remnux-installer.sh"
+}
+
+@test "the installer tracker proposes a new installer and starts the linter" {
+    setup-tracker
+    run-tracker
+    [ "$status" -eq 0 ]
+    local sha branch
+    sha=$(sha256sum "$STATE/installer" | cut -d ' ' -f 1)
+    branch="remnux-installer/${sha:0:12}"
+    git -C "$REMOTE" show "$branch:files/remnux-installer" | cmp - "$STATE/installer"
+    git -C "$REMOTE" show "$branch:bin/common.sh" | grep -q "^REMNUX_INSTALLER_SHA256=\"$sha\"$"
+    grep -q "^Closes #7$" "$CALLS"
+    grep -q "^gh workflow run linter.yml --ref $branch$" "$CALLS"
+
+    # The next day there is nothing to do.
+    run-tracker
+    [ "$status" -eq 0 ]
+    run ! grep -E "^gh (pr create|issue create|workflow run)" "$CALLS"
+}
+
+@test "the installer tracker continues after a failed run" {
+    setup-tracker
+    touch "$STATE/pr-fails"
+    run-tracker
+    [ "$status" -ne 0 ]
+    [ ! -e "$STATE/linter" ]
+
+    rm "$STATE/pr-fails"
+    run-tracker
+    [ "$status" -eq 0 ]
+    grep -q "^gh pr create" "$CALLS"
+    grep -q "^gh workflow run" "$CALLS"
+    run ! grep "^gh issue create" "$CALLS"
+}
+
+@test "the installer tracker doesn't propose a closed update again" {
+    setup-tracker
+    echo CLOSED > "$STATE/pr"
+    run-tracker
+    [ "$status" -eq 0 ]
+    run ! grep -E "^gh (pr create|issue create|workflow run)" "$CALLS"
+}
+
+@test "the installer tracker does nothing if the installer is unchanged" {
+    setup-tracker
+    cp "$REPO/files/remnux-installer" "$STATE/installer"
+    run-tracker
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"unchanged"* ]]
+    run ! grep "^gh" "$CALLS"
+}

@@ -5,6 +5,7 @@ set -e
 # shellcheck source=/dev/null
 . "$(dirname "$0")/common.sh"
 trap-errors
+require-remnux-os
 
 # Ask for the sudo password before any output.
 sudo -v

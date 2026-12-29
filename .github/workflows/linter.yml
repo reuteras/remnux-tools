@@ -6,6 +6,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Started by remnux-installer.yml for its PRs.
+  workflow_dispatch:
 
 permissions:
   contents: read

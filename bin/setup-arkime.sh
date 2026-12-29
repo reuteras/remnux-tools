@@ -10,6 +10,7 @@ fi
 # shellcheck source=/dev/null
 . "$(dirname "$0")/common.sh"
 trap-errors
+require-arkime-os
 
 # Ask for the sudo password before any output.
 sudo -v
