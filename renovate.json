@@ -1,6 +1,6 @@
 {
     "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-    "description": "Renovate only tracks the Arkime version; Dependabot handles everything else.",
+    "description": "Renovate tracks the versions pinned in bin/common.sh; Dependabot handles everything else.",
     "enabledManagers": [
         "custom.regex"
     ],
@@ -17,6 +17,42 @@
             "depNameTemplate": "arkime/arkime",
             "datasourceTemplate": "github-releases",
             "extractVersionTemplate": "^v(?<version>.*)$"
+        },
+        {
+            "customType": "regex",
+            "description": "testssl.sh release and its commit; the pattern leaves out tags for snapshots and release candidates",
+            "managerFilePatterns": [
+                "/^bin/common\\.sh$/"
+            ],
+            "matchStrings": [
+                "TESTSSL_VERSION=\"(?<currentValue>\\d+\\.\\d+\\.\\d+)\"\\nTESTSSL_COMMIT=\"(?<currentDigest>[a-f0-9]{40})\""
+            ],
+            "depNameTemplate": "testssl/testssl.sh",
+            "datasourceTemplate": "github-tags",
+            "extractVersionTemplate": "^v(?<version>\\d+\\.\\d+\\.\\d+)$"
+        },
+        {
+            "customType": "regex",
+            "description": "uv, used to install nfa",
+            "managerFilePatterns": [
+                "/^bin/common\\.sh$/"
+            ],
+            "matchStrings": [
+                "UV_VERSION=\"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
+            ],
+            "depNameTemplate": "uv",
+            "datasourceTemplate": "pypi"
+        },
+        {
+            "customType": "regex",
+            "description": "Python packages in the *_PIP arrays",
+            "managerFilePatterns": [
+                "/^bin/common\\.sh$/"
+            ],
+            "matchStrings": [
+                "[( ](?<depName>[A-Za-z0-9._-]+)==(?<currentValue>\\d+(?:\\.\\d+)+)"
+            ],
+            "datasourceTemplate": "pypi"
         }
     ],
     "minimumReleaseAge": "7 days",
@@ -35,6 +71,16 @@
                 ],
                 "executionMode": "update"
             }
+        },
+        {
+            "description": "One PR for the Python packages in the *_PIP arrays",
+            "matchDatasources": [
+                "pypi"
+            ],
+            "matchDepNames": [
+                "!uv"
+            ],
+            "groupName": "Python packages"
         },
         {
             "matchUpdateTypes": [

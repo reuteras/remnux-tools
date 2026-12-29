@@ -12,6 +12,7 @@ ARKIME_VERSION="6.9.3"
 REMNUX_INSTALLER_SHA256="c1e2dbc7191c4c3382deea2c5ecc40d729c271b7d6b8897caa5cbeb7e3e7d203"
 
 # https://github.com/testssl/testssl.sh - tag and the commit it points to.
+# Renovate updates both, so keep them on lines next to each other.
 TESTSSL_VERSION="3.2.5"
 TESTSSL_COMMIT="4f17be931a9d60f3f987975aea8221f1a8eaf7aa"
 
