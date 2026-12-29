@@ -23,6 +23,9 @@ CHAOSREADER_SHA256="feec8cbe2b570b6feac17eb25ec32ff92c46b37f294d01b8f87eada55bb1
 PCODEDMP_PIP=(oletools==0.60.2)
 JUST_METADATA_PIP=(ipwhois==1.3.0 requests==2.34.2 shodan==1.31.0 netaddr==1.3.0)
 
+# https://github.com/astral-sh/uv - used to install nfa.
+UV_VERSION="0.14.0"
+
 # The repository, wherever it is cloned.
 REPO_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 ARKIME_CHECKSUMS="$REPO_DIR/files/arkime.sha256"
@@ -509,14 +512,27 @@ function read-arkime-admin-password() {
     done
 }
 
+# uv isn't packaged for Ubuntu or Debian. Installed in its own virtualenv.
+function install-uv() {
+    local venv="${WORKON_HOME:-$HOME/.virtualenvs}/uv"
+    if [[ "$("$venv/bin/uv" --version 2> /dev/null)" != "uv $UV_VERSION"* ]]; then
+        python3 -m virtualenv "$venv" >> "$LOG" 2>&1
+        "$venv/bin/pip" install "uv==$UV_VERSION" >> "$LOG" 2>&1
+        info-message "Installed uv $UV_VERSION."
+    fi
+    mkdir -p ~/src/bin
+    ln -sf "$venv/bin/uv" ~/src/bin/uv
+}
+
 function install-nfa() {
     if [[ ! -e ~/.config/.nfa ]]; then
         info-message "Start installation of nfa for Arkime."
 
+        install-uv
         [[ -d ~/nfa ]] || git clone --quiet https://github.com/reuteras/nfa.git ~/nfa >> "$LOG" 2>&1
         cd ~/nfa || error-exit-message "Couldn't cd to ~/nfa."
         make apt-install >> "$LOG" 2>&1
-        make install >> "$LOG" 2>&1
+        PATH="$HOME/src/bin:$PATH" make install >> "$LOG" 2>&1
         cp "$REPO_DIR/files/nfa-config.ini" ~/nfa/config.ini
         sed -i -e "s/^password = .*/password = $(arkime-api-password)/" ~/nfa/config.ini
 

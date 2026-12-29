@@ -2,7 +2,8 @@
 
 set -e
 
-if [[ -e ~/.config/.arkime ]]; then
+# If an earlier run failed, continue with the parts that are missing.
+if [[ -e ~/.config/.arkime && -e ~/.config/.nfa && -e ~/.config/.suricata ]]; then
     echo "You have already installed Arkime!"
     exit 1
 fi
@@ -12,7 +13,7 @@ fi
 trap-errors
 require-arkime-os
 # Ask now, not after the system has been upgraded.
-read-arkime-admin-password
+[[ -e ~/.config/.arkime ]] || read-arkime-admin-password
 
 # Ask for the sudo password before any output.
 sudo -v

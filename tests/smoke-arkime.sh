@@ -41,6 +41,9 @@ for service in elasticsearch arkimeviewer arkimewise arkimecont3xt suricata; do
 done
 retry curl -fsS http://127.0.0.1:8081/
 
+info-message "Check nfa."
+retry curl -fsS http://127.0.0.1:5001/
+
 info-message "Check the users."
 retry admin-can-log-in
 viewer api "$(arkime-api-password)" /api/user | jq -e '.userId == "api"' > /dev/null
