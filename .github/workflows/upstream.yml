@@ -1,0 +1,69 @@
+---
+# Check the scripts against what upstream has now: APT packages in every
+# supported OS and the files in the Arkime package. Not a part of the required
+# check, since it can fail without any change in this repository.
+name: Upstream checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/upstream.yml
+      - bin/common.sh
+      - files/arkime.sha256
+      - tests/check-*.sh
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: upstream-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packages:
+    name: Packages ${{ matrix.image }} (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # The versions in files/arkime.sha256.
+        image:
+          - debian:12
+          - debian:13
+          - ubuntu:22.04
+          - ubuntu:24.04
+          - ubuntu:26.04
+        runner:
+          - ubuntu-24.04
+          - ubuntu-24.04-arm
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check packages
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: docker run --rm -v "$PWD:/repo:ro" "$IMAGE" /repo/tests/check-packages.sh
+
+  arkime:
+    name: Files in the Arkime package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the Arkime package
+        run: tests/check-arkime.sh

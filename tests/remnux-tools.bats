@@ -29,7 +29,7 @@ setup() {
     fake sudo '
         while [[ "$1" == *=* ]]; do shift; done
         case "$1" in
-        sed) exec "$@" ;;
+        grep | sed) exec "$@" ;;
         *) [[ ! -x "$FAKES/${1##*/}" ]] || exec "$FAKES/${1##*/}" "${@:2}" ;;
         esac'
 }
@@ -155,8 +155,7 @@ fake-python-tools() {
 run-install-remnux() {
     fake systemctl "[[ \$1 != is-active ]] || exit $2"
     fake remnux "exit $1"
-    fake curl 'echo installer > "$3"'
-    run-common 'REMNUX_INSTALLER_SHA256=$(echo installer | sha256sum | cut -d " " -f 1); install-remnux'
+    run-common install-remnux
 }
 
 @test "ssh is started again when the REMnux installer fails" {
@@ -173,6 +172,28 @@ run-install-remnux() {
     [ "$status" -eq 0 ]
     run ! grep -E "^systemctl (stop|start)" "$CALLS"
     [ -e "$HOME/.config/.remnux" ]
+    run ! grep "^curl" "$CALLS"
+}
+
+@test "a REMnux installer with the wrong checksum is not run" {
+    fake remnux ''
+    run-common 'REMNUX_INSTALLER_SHA256=0; install-remnux'
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"SHA256 mismatch"* ]]
+    [ ! -s "$CALLS" ]
+}
+
+@test "replace-in-file can run twice and stops if the text is gone" {
+    export FILE="$BATS_TEST_TMPDIR/config.ini"
+    echo "#uploadCommand=capture" > "$FILE"
+    run-common 'for _ in 1 2; do replace-in-file "$FILE" "^#uploadCommand=" "uploadCommand="; done'
+    [ "$status" -eq 0 ]
+    [ "$(cat "$FILE")" = "uploadCommand=capture" ]
+
+    echo "somethingElse=capture" > "$FILE"
+    run-common 'replace-in-file "$FILE" "^#uploadCommand=" "uploadCommand="'
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Can't find"* ]]
 }
 
 @test "contrib is enabled once in Debian sources" {

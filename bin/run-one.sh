@@ -17,7 +17,7 @@ if [[ $1 == "-h" || $1 == "--help" || $1 == "-l" || $1 == "--list" ]]; then
     info-message "Available functions:"
     grep -oE '^function (install|update|create|cleanup)-[a-z0-9-]+' "$COMMON" |
         awk '{print $2}' |
-        grep -vxE 'install-(apt-remnux|arkime-deb|general-tools|google-chrome|remnux|vmware-tools)|create-common-directories' |
+        grep -vxE 'install-(apt-remnux|arkime-deb|arkime-dependencies|general-tools|google-chrome|remnux|vmware-tools)|create-common-directories' |
         sort
     exit 0
 fi

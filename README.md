@@ -22,7 +22,7 @@ The additions are:
 - Some general packages are installed. This includes bsdgames (some useful tools for CTFs), vim, tshark, exfat and more. Also a basic development environment is installed
 - Installs open-vm-tools for VMware
 - Create a basic directory structure
-- Run the REMnux install script
+- Run the REMnux install script (the reviewed copy in _files/remnux-installer_)
 - Install Google Chrome
 - Install chaosreader, Just-Metadata, pcodedmp and testssl.sh. chaosreader and testssl.sh are pinned and checked against SHA256 or the tagged commit. Just-Metadata and pcodedmp use the latest commit, with pinned Python packages
 
@@ -87,6 +87,11 @@ vmware-vdiskmanager -k Virtual\ Disk.vmdk
 ## Tests
 
 Run the linter and the unit tests with `make test`. It needs `shellcheck` and `bats` (`sudo apt-get install -y bats shellcheck`). The tests use a temporary home directory and fake versions of commands like `sudo` and `curl`, so nothing is installed.
+
+Two more checks run in CI every week and when the scripts change (_.github/workflows/upstream.yml_). They download from upstream, so they aren't part of `make test`:
+
+- `tests/check-packages.sh` - check that all APT packages can be installed. Run it as root in a disposable container, since it changes the APT sources: `docker run --rm -v "$PWD:/repo:ro" debian:13 /repo/tests/check-packages.sh`
+- `tests/check-arkime.sh` - check that the files in the Arkime package still look like _bin/common.sh_ expects.
 
 ## Extra utilities
 
