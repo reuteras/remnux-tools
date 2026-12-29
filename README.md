@@ -24,7 +24,7 @@ The additions are:
 - Create a basic directory structure
 - Run the REMnux install script
 - Install Google Chrome
-- Install chaosreader, Just-Metadata, pcodedmp and testssl.sh (pinned versions, checked against SHA256 or the tagged commit)
+- Install chaosreader, Just-Metadata, pcodedmp and testssl.sh. chaosreader and testssl.sh are pinned and checked against SHA256 or the tagged commit. Just-Metadata and pcodedmp use the latest commit, with pinned Python packages
 
 If you run `make dotfiles` my version of `.bashrc`, `.vimrc` are installed. There are a couple of aliases for Docker images from REMnux. They use directories under `~/docker/<tool name>`.
 
@@ -83,6 +83,10 @@ If you use VMware remember to run the following command to shrink the image:
 ```bash
 vmware-vdiskmanager -k Virtual\ Disk.vmdk
 ```
+
+## Tests
+
+Run the linter and the unit tests with `make test`. It needs `shellcheck` and `bats` (`sudo apt-get install -y bats shellcheck`). The tests use a temporary home directory and fake versions of commands like `sudo` and `curl`, so nothing is installed.
 
 ## Extra utilities
 

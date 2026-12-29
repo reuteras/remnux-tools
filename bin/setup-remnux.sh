@@ -4,6 +4,7 @@ set -e
 
 # shellcheck source=/dev/null
 . "$(dirname "$0")/common.sh"
+trap-errors
 
 # Ask for the sudo password before any output.
 sudo -v
@@ -24,12 +25,6 @@ create-docker-directories
 create-cases-not-mounted
 
 install-google-chrome
-
-info-message "Setup virtualenvwrapper."
-# Use virtualenvwrapper for python tools
-export PROJECT_HOME="$HOME"/src/python
-# shellcheck source=/dev/null
-source /usr/share/virtualenvwrapper/virtualenvwrapper.sh
 
 install-chaosreader
 install-just-metadata

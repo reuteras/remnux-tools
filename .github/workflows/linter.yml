@@ -62,12 +62,31 @@ jobs:
           fi
           grep -q "  ${prefix}ubuntu2404_amd64.deb\$" files/arkime.sha256
 
+  tests:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install bats and shellcheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bats shellcheck
+
+      - name: Run make test
+        run: make test
+
   # The required check (ruleset required-checks) that Dependabot auto-merge
   # waits for; see dev-docs docs/github.md.
   checks-passed:
     name: Checks passed
     if: always()
-    needs: [build, arkime-checksums]
+    needs: [build, arkime-checksums, tests]
     runs-on: ubuntu-latest
     permissions: {}
     steps:

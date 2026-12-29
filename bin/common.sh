@@ -44,6 +44,25 @@ function error-exit-message() {
     exit 1
 }
 
+# Used by trap-errors. Prints the failed command and the end of the log.
+function on-error() {
+    # The parent shell reports errors in subshells.
+    [[ "$BASH_SUBSHELL" == 0 ]] || return 0
+    {
+        echo "**** ERROR: \"$2\" failed with status $1 in ${FUNCNAME[1]}."
+        echo "**** ERROR: The last lines in $LOG:"
+        tail -n 15 "$LOG"
+    } >&"$ERROR_FD"
+}
+
+# Tell the user when "set -e" stops a script. Commands are often run with
+# their output redirected to the log, so keep a copy of the real stderr.
+function trap-errors() {
+    exec {ERROR_FD}>&2
+    set -E
+    trap 'on-error "$?" "$BASH_COMMAND"' ERR
+}
+
 # apt-get without questions. sudo resets the environment, so the variables
 # must be set after sudo. Waits up to 10 minutes for the dpkg lock (for
 # example unattended-upgrades) instead of failing.
@@ -59,6 +78,28 @@ function apt-noninteractive() {
 function os-id() {
     # shellcheck source=/dev/null
     (. /etc/os-release && echo "$ID")
+}
+
+# VERSION_CODENAME from /etc/os-release, for example noble or bookworm.
+function os-codename() {
+    # shellcheck source=/dev/null
+    (. /etc/os-release && echo "$VERSION_CODENAME")
+}
+
+# Enable contrib (geoipupdate) in the Debian sources, both in the old format
+# and in deb822 format. Not done with apt-add-repository since Debian 13
+# doesn't have software-properties-common.
+function apt-enable-contrib() {
+    local dir="${1:-/etc/apt}"
+    if [[ -e "$dir/sources.list" ]]; then
+        sudo sed -i -E -e "/^deb.*[[:space:]]$(os-codename)[^[:space:]]*[[:space:]]+main/{/[[:space:]]contrib([[:space:]]|\$)/!s/[[:space:]]main/ main contrib/}" \
+            "$dir/sources.list"
+    fi
+    if [[ -e "$dir/sources.list.d/debian.sources" ]]; then
+        sudo sed -i -E -e "/^Components:.*[[:space:]]main/{/[[:space:]]contrib([[:space:]]|\$)/!s/[[:space:]]main/ main contrib/}" \
+            "$dir/sources.list.d/debian.sources"
+    fi
+    apt-noninteractive update >> "$LOG" 2>&1
 }
 
 function random-password() {
@@ -159,9 +200,11 @@ function install-apt-arkime() {
 # Install Google Chrome (only available for x86_64), Chromium on arm64.
 function install-google-chrome() {
     if [[ "$(uname -m)" == "aarch64" ]]; then
-        if ! dpkg --status chromium-browser > /dev/null 2>&1; then
+        local package="chromium-browser"
+        [[ "$(os-id)" != "debian" ]] || package="chromium"
+        if ! dpkg --status "$package" > /dev/null 2>&1; then
             info-message "Installing chromium."
-            apt-noninteractive -y -qq install chromium-browser >> "$LOG" 2>&1
+            apt-noninteractive -y -qq install "$package" >> "$LOG" 2>&1
         fi
     elif ! dpkg --status google-chrome-stable > /dev/null 2>&1; then
         info-message "Installing Google Chrome."
@@ -178,9 +221,7 @@ function install-google-chrome() {
 function install-geoip() {
     if ! dpkg --status geoip-bin > /dev/null 2>&1; then
         if [[ "$(os-id)" == "debian" ]]; then
-            apt-noninteractive -y install software-properties-common >> "$LOG" 2>&1
-            # shellcheck disable=SC2024
-            sudo apt-add-repository -y contrib non-free-firmware >> "$LOG" 2>&1
+            apt-enable-contrib
         fi
         info-message "Installing geoip."
         apt-noninteractive -y -qq install \
@@ -193,16 +234,20 @@ function install-geoip() {
         info-message "Update geoip database."
         read -r -p "Update your Maxmind key. Click enter to open the configuration file in vim."
         sudo vim /etc/GeoIP.conf
-        # shellcheck disable=SC2024
-        sudo /usr/bin/geoipupdate >> "$LOG" 2>&1 ||
-            error-message "geoipupdate failed, check the key in /etc/GeoIP.conf."
+        run-geoipupdate
     fi
+}
+
+# Not fatal, it always fails until there is a key in /etc/GeoIP.conf.
+function run-geoipupdate() {
+    # shellcheck disable=SC2024
+    sudo /usr/bin/geoipupdate >> "$LOG" 2>&1 ||
+        error-message "geoipupdate failed, check the key in /etc/GeoIP.conf."
 }
 
 function update-geoip() {
     info-message "Update geoip database."
-    # shellcheck disable=SC2024
-    sudo /usr/bin/geoipupdate >> "$LOG" 2>&1
+    run-geoipupdate
 }
 
 # Create common directories
@@ -302,52 +347,62 @@ function update-chaosreader() {
     install-chaosreader
 }
 
+# Clone a Python tool to ~/src/python/<name> and install its requirements in
+# the virtualenv <name> (use it with workon). The requirements are saved in the
+# virtualenv when everything has succeeded, so a failed install is retried.
+function python-tool-setup() {
+    local name="$1" url="$2"
+    shift 2
+    local src="$HOME/src/python/$name"
+    local venv="${WORKON_HOME:-$HOME/.virtualenvs}/$name"
+    if [[ ! -d "$src" ]]; then
+        git clone --quiet "$url" "$src" >> "$LOG" 2>&1
+    fi
+    if [[ ! -x "$venv/bin/pip" ]]; then
+        python3 -m virtualenv "$venv" >> "$LOG" 2>&1
+    fi
+    "$venv/bin/pip" install "$@" >> "$LOG" 2>&1
+    echo "$*" > "$venv/.remnux-tools"
+}
+
+# True if python-tool-setup has finished for <name> with these requirements.
+function python-tool-installed() {
+    local name="$1"
+    shift
+    local stamp="${WORKON_HOME:-$HOME/.virtualenvs}/$name/.remnux-tools"
+    [[ -d "$HOME/src/python/$name" && -e "$stamp" && "$(cat "$stamp")" == "$*" ]]
+}
+
 # https://github.com/bontchev/pcodedmp
 function install-pcodedmp() {
-    if [[ ! -d ~/src/python/pcodedmp ]]; then
-        {
-            git clone --quiet https://github.com/bontchev/pcodedmp.git \
-                ~/src/python/pcodedmp
-            mkvirtualenv pcodedmp || true
-            pip install "${PCODEDMP_PIP[@]}"
-        } >> "$LOG" 2>&1
-        deactivate || true
+    if ! python-tool-installed pcodedmp "${PCODEDMP_PIP[@]}"; then
+        python-tool-setup pcodedmp https://github.com/bontchev/pcodedmp.git "${PCODEDMP_PIP[@]}"
         info-message "Installed pcodedmp."
     fi
 }
 
 function update-pcodedmp() {
     if [[ -d ~/src/python/pcodedmp ]]; then
-        workon pcodedmp || true
         git-reset-to-default ~/src/python/pcodedmp ||
             error-message "Couldn't update the pcodedmp checkout."
-        pip install "${PCODEDMP_PIP[@]}" >> "$LOG" 2>&1
-        deactivate || true
+        python-tool-setup pcodedmp https://github.com/bontchev/pcodedmp.git "${PCODEDMP_PIP[@]}"
         info-message "Updated pcodedmp."
     fi
 }
 
 # https://github.com/ChrisTruncer/Just-Metadata
 function install-just-metadata() {
-    if [[ ! -d ~/src/python/just-metadata ]]; then
-        {
-            git clone --quiet https://github.com/ChrisTruncer/Just-Metadata.git \
-                ~/src/python/just-metadata
-            mkvirtualenv just-metadata || true
-            pip install "${JUST_METADATA_PIP[@]}"
-        } >> "$LOG" 2>&1
-        deactivate || true
+    if ! python-tool-installed just-metadata "${JUST_METADATA_PIP[@]}"; then
+        python-tool-setup just-metadata https://github.com/ChrisTruncer/Just-Metadata.git "${JUST_METADATA_PIP[@]}"
         info-message "Installed just-metadata."
     fi
 }
 
 function update-just-metadata() {
     if [[ -d ~/src/python/just-metadata ]]; then
-        workon just-metadata || true
         git-reset-to-default ~/src/python/just-metadata ||
             error-message "Couldn't update the just-metadata checkout."
-        pip install "${JUST_METADATA_PIP[@]}" >> "$LOG" 2>&1
-        deactivate || true
+        python-tool-setup just-metadata https://github.com/ChrisTruncer/Just-Metadata.git "${JUST_METADATA_PIP[@]}"
         info-message "Updated just-metadata."
     fi
 }
@@ -382,9 +437,18 @@ function install-remnux() {
         sudo mv "$tmp_dir/remnux" /usr/local/bin/remnux
         rm -rf "$tmp_dir"
         apt-noninteractive -y install gnupg >> "$LOG" 2>&1
-        sudo systemctl stop ssh.service
-        sudo /usr/local/bin/remnux install --user="$USER"
-        sudo systemctl start ssh.service
+        # Stop ssh during the installation, if it's used, and always start it
+        # again.
+        local ssh_active="" status=0
+        if systemctl is-active --quiet ssh.service; then
+            ssh_active="yes"
+            sudo systemctl stop ssh.service
+        fi
+        sudo /usr/local/bin/remnux install --user="$USER" || status=$?
+        [[ -z "$ssh_active" ]] || sudo systemctl start ssh.service
+        if [[ "$status" != 0 ]]; then
+            error-exit-message "The REMnux installer failed with status $status."
+        fi
         mkdir -p ~/.config
         touch ~/.config/.remnux
         info-message "Remnux installation finished."
@@ -600,8 +664,8 @@ function update-arkime() {
     local installed
     # shellcheck disable=SC2016
     installed=$(dpkg-query -W -f='${Version}' arkime 2> /dev/null || true)
-    if [[ "$installed" == "${ARKIME_VERSION}-1" ]]; then
-        info-message "Arkime $ARKIME_VERSION is already installed."
+    if [[ -n "$installed" ]] && dpkg --compare-versions "$installed" ge "${ARKIME_VERSION}-1"; then
+        info-message "Arkime $installed is already installed."
         return
     fi
     info-message "Upgrade Arkime from ${installed:-nothing} to $ARKIME_VERSION."
@@ -621,10 +685,18 @@ function install-suricata() {
         info-message "Start installation of Suricata."
         {
             # The OISF PPA only exists for Ubuntu, Debian uses its own package.
+            # Debian 12 only has it in backports.
             if [[ "$(os-id)" == "ubuntu" ]]; then
                 sudo add-apt-repository -y -u ppa:oisf/suricata-stable
+                apt-noninteractive -y -qq install suricata
+            elif [[ "$(os-codename)" == "bookworm" ]]; then
+                echo "deb http://deb.debian.org/debian bookworm-backports main" |
+                    sudo tee /etc/apt/sources.list.d/remnux-tools-backports.list
+                apt-noninteractive update
+                apt-noninteractive -y -qq -t bookworm-backports install suricata
+            else
+                apt-noninteractive -y -qq install suricata
             fi
-            apt-noninteractive -y -qq install suricata
             sudo suricata-update
             sudo suricata-update update-sources
             sudo suricata-update enable-source oisf/trafficid

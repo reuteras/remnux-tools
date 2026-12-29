@@ -1,0 +1,217 @@
+#!/usr/bin/env bats
+# Unit tests. Every test has its own $HOME and fake commands first in $PATH,
+# so nothing is downloaded or installed. The fakes log their arguments to
+# $CALLS.
+
+# Every test runs in a subshell, and code for the fakes is in single quotes.
+# shellcheck disable=SC2016,SC2030,SC2031
+
+bats_require_minimum_version 1.5.0
+
+setup() {
+    REPO=$(cd "$BATS_TEST_DIRNAME/.." && pwd)
+    export REPO
+    export HOME="$BATS_TEST_TMPDIR/home"
+    export CALLS="$BATS_TEST_TMPDIR/calls"
+    export FAKES="$BATS_TEST_TMPDIR/fakes"
+    export PATH="$FAKES:$PATH"
+    export USER="${USER:-tester}"
+    unset LOG WORKON_HOME ARKIME_ADMIN_PASSWORD
+    mkdir -p "$HOME" "$FAKES"
+    touch "$CALLS"
+
+    # Commands that must never run for real.
+    local command
+    for command in apt-get curl git systemctl wget; do
+        fake "$command" ''
+    done
+    # sudo runs the command, but only if it is a fake or harmless.
+    fake sudo '
+        while [[ "$1" == *=* ]]; do shift; done
+        case "$1" in
+        sed) exec "$@" ;;
+        *) [[ ! -x "$FAKES/${1##*/}" ]] || exec "$FAKES/${1##*/}" "${@:2}" ;;
+        esac'
+}
+
+# fake <command> <script>
+fake() {
+    printf '#!/bin/bash\necho "%s $*" >> "$CALLS"\n%s\n' "$1" "$2" > "$FAKES/$1"
+    chmod +x "$FAKES/$1"
+}
+
+# Run code the way the scripts do: common.sh, set -e and the error trap.
+run-common() {
+    run bash -c 'set -e; . "$REPO/bin/common.sh"; trap-errors; eval "$1"' _ "$1"
+}
+
+# git clone creates the directory, python3 -m virtualenv creates a pip that
+# fails while $BATS_TEST_TMPDIR/pip-fails exists.
+fake-python-tools() {
+    fake git '[[ "$1" != clone ]] || mkdir -p "${@: -1}"'
+    fake python3 '
+        mkdir -p "$3/bin"
+        printf "%s\n" "#!/bin/bash" "echo \"venv-pip \$*\" >> \"$CALLS\"" \
+            "[[ ! -e \"'"$BATS_TEST_TMPDIR"'/pip-fails\" ]] || { echo no network; exit 1; }" \
+            > "$3/bin/pip"
+        chmod +x "$3/bin/pip"'
+    fake pip ''
+}
+
+@test "python tools are installed in a virtualenv by run-one.sh" {
+    fake-python-tools
+    run "$REPO/bin/run-one.sh" install-pcodedmp
+    [ "$status" -eq 0 ]
+    grep -q "^python3 -m virtualenv $HOME/.virtualenvs/pcodedmp$" "$CALLS"
+    grep -q "^venv-pip install oletools==" "$CALLS"
+    run ! grep "^pip " "$CALLS"
+}
+
+@test "a failed python tool install is reported and retried" {
+    fake-python-tools
+    touch "$BATS_TEST_TMPDIR/pip-fails"
+    run "$REPO/bin/run-one.sh" install-just-metadata
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"no network"* ]]
+
+    rm "$BATS_TEST_TMPDIR/pip-fails"
+    run "$REPO/bin/run-one.sh" install-just-metadata
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Installed just-metadata."* ]]
+
+    # And not installed again when it has succeeded.
+    : > "$CALLS"
+    run "$REPO/bin/run-one.sh" install-just-metadata
+    [ "$status" -eq 0 ]
+    [ ! -s "$CALLS" ]
+}
+
+@test "errors in redirected groups are shown to the user once" {
+    run-common 'function f() { { echo details; false; } >> "$LOG" 2>&1; }; f; echo not reached'
+    [ "$status" -eq 1 ]
+    [[ "$output" == *'"false" failed with status 1 in f.'* ]]
+    [[ "$output" == *"details"* ]]
+    [[ "$output" != *"not reached"* ]]
+    [ "$(grep -c "failed with status" <<< "$output")" -eq 1 ]
+}
+
+@test "handled errors are not reported" {
+    run-common 'false || true; if false; then :; fi; echo done'
+    [ "$status" -eq 0 ]
+    [ "$output" = "done" ]
+}
+
+@test "chaosreader with the wrong checksum is not installed" {
+    fake curl 'echo tampered > "$3"'
+    run-common install-chaosreader
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"SHA256 mismatch for chaosreader."* ]]
+    [ ! -e "$HOME/src/bin/chaosreader" ]
+}
+
+@test "an Arkime package with the wrong checksum is not installed" {
+    fake curl 'echo tampered > "$3"'
+    run-common 'function arkime-deb-name() { echo "arkime_${ARKIME_VERSION}-1.ubuntu2404_amd64.deb"; }; install-arkime-deb'
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"SHA256 mismatch for arkime_"* ]]
+    run ! grep "^apt-get" "$CALLS"
+}
+
+@test "an OS without an Arkime package is refused" {
+    run-common 'function arkime-deb-name() { echo arkime_unknown.deb; }; install-arkime-deb'
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"No checksum for arkime_unknown.deb"* ]]
+    run ! grep "^curl" "$CALLS"
+}
+
+@test "update-arkime only installs newer versions" {
+    local installed expected
+    for installed in 0.0.1-1:yes same:no 999.0.0-1:no; do
+        expected="${installed#*:}"
+        INSTALLED="${installed%:*}" run-common '
+            [[ "$INSTALLED" != same ]] || INSTALLED="${ARKIME_VERSION}-1"
+            function dpkg-query() { echo "$INSTALLED"; }
+            function install-arkime-deb() { echo upgraded; }
+            update-arkime'
+        [ "$status" -eq 0 ]
+        if [ "$expected" = yes ]; then
+            [[ "$output" == *upgraded* ]]
+        else
+            [[ "$output" != *upgraded* ]]
+        fi
+    done
+}
+
+@test "update-geoip continues without a Maxmind key" {
+    fake geoipupdate 'exit 1'
+    run-common 'update-geoip; echo continued'
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"geoipupdate failed"* ]]
+    [[ "$output" == *"continued"* ]]
+}
+
+# install-remnux with a fake installer. $1 is the exit status of the
+# installer, $2 the status of "systemctl is-active".
+run-install-remnux() {
+    fake systemctl "[[ \$1 != is-active ]] || exit $2"
+    fake remnux "exit $1"
+    fake curl 'echo installer > "$3"'
+    run-common 'REMNUX_INSTALLER_SHA256=$(echo installer | sha256sum | cut -d " " -f 1); install-remnux'
+}
+
+@test "ssh is started again when the REMnux installer fails" {
+    run-install-remnux 3 0
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"installer failed with status 3"* ]]
+    grep -q "^systemctl stop ssh.service" "$CALLS"
+    grep -q "^systemctl start ssh.service" "$CALLS"
+    [ ! -e "$HOME/.config/.remnux" ]
+}
+
+@test "REMnux is installed on machines without ssh" {
+    run-install-remnux 0 3
+    [ "$status" -eq 0 ]
+    run ! grep -E "^systemctl (stop|start)" "$CALLS"
+    [ -e "$HOME/.config/.remnux" ]
+}
+
+@test "contrib is enabled once in Debian sources" {
+    local apt="$BATS_TEST_TMPDIR/apt"
+    mkdir -p "$apt/sources.list.d"
+    printf '%s\n' "deb http://deb.debian.org/debian bookworm main non-free-firmware" \
+        "deb http://security.debian.org/debian-security bookworm-security main" \
+        "deb https://example.com/apt stable main" > "$apt/sources.list"
+    printf '%s\n' "Suites: trixie" "Components: main" > "$apt/sources.list.d/debian.sources"
+    export APT="$apt"
+    run-common 'function os-codename() { echo bookworm; }
+        apt-enable-contrib "$APT"; apt-enable-contrib "$APT"'
+    [ "$status" -eq 0 ]
+    [ "$(cat "$apt/sources.list")" = "deb http://deb.debian.org/debian bookworm main contrib non-free-firmware
+deb http://security.debian.org/debian-security bookworm-security main contrib
+deb https://example.com/apt stable main" ]
+    [ "$(tail -n 1 "$apt/sources.list.d/debian.sources")" = "Components: main contrib" ]
+}
+
+@test "download-test-pcaps.sh uses the date in the URL and keeps other files" {
+    mkdir -p "$HOME/Downloads"
+    touch "$HOME/Downloads/mine.pcap.zip"
+    fake wget 'touch "$2"'
+    # The file name of this one doesn't have the day.
+    fake unzip '[[ "$*" != *2021-07-traffic* ]]'
+    run "$REPO/files/download-test-pcaps.sh"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Couldn't unzip 2021-07-traffic-analysis-exercise.pcap.zip"* ]]
+    grep -q -- "-P infected_20210714 .*/2021-07-traffic" "$CALLS"
+    [ "$(grep -c "^unzip" "$CALLS")" -eq 10 ]
+    [ -e "$HOME/Downloads/mine.pcap.zip" ]
+}
+
+@test "hex functions in .bashrc accept lower case" {
+    command -v bc > /dev/null || skip "bc is not installed"
+    # .bashrc returns early in non-interactive shells.
+    run bash -c 'eval "$(sed -n "/^function/,/^}/p" "$REPO/.bashrc")"; hex-to-dec ff; hex-to-dec FF; hex-to-bin a'
+    [ "$status" -eq 0 ]
+    [ "$output" = "255
+255
+1010" ]
+}

@@ -104,11 +104,11 @@ fi
 
 # Add convert functions
 function hex-to-dec(){
-    echo "ibase=16; $1" | bc
+    echo "ibase=16; ${1^^}" | bc
 }
 
 function hex-to-bin(){
-    echo "ibase=16; obase=2; $1" | bc
+    echo "ibase=16; obase=2; ${1^^}" | bc
 }
 
 function dec-to-hex(){
