@@ -767,7 +767,10 @@ function install-suricata() {
             else
                 apt-noninteractive -y -qq install suricata
             fi
-            sudo suricata-update
+            # First, since one invalid rule stops suricata-update.
+            sudo cp "$REPO_DIR/files/disable.conf" /etc/suricata/disable.conf
+            sudo cp "$REPO_DIR/files/suricata.yaml" /etc/suricata/suricata.yaml
+            sudo cp "$REPO_DIR/files/update.yaml" /etc/suricata/update.yaml
             sudo suricata-update update-sources
             sudo suricata-update enable-source oisf/trafficid
             sudo suricata-update enable-source abuse.ch/sslbl-ja3
@@ -777,9 +780,6 @@ function install-suricata() {
             sudo suricata-update enable-source tgreen/hunting
             sudo suricata-update enable-source etnetera/aggressive
             sudo suricata-update enable-source pawpatrules
-            sudo cp "$REPO_DIR/files/disable.conf" /etc/suricata/disable.conf
-            sudo cp "$REPO_DIR/files/suricata.yaml" /etc/suricata/suricata.yaml
-            sudo cp "$REPO_DIR/files/update.yaml" /etc/suricata/update.yaml
             sudo suricata-update
         } >> "$LOG" 2>&1
         mkdir -p ~/.config
