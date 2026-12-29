@@ -22,15 +22,18 @@ function cast-version() {
 }
 
 # A PR created with GITHUB_TOKEN doesn't start any workflows, but the token can
-# start them with workflow_dispatch. Without this the required check "Checks
-# passed" never runs. Does nothing if the linter has run for the branch.
-function start-linter() {
-    local runs
-    runs=$(gh run list --workflow linter.yml --branch "$branch" --json databaseId --jq length)
-    if [[ "$runs" == 0 ]]; then
-        gh workflow run linter.yml --ref "$branch"
-        echo "Started the linter for $branch."
-    fi
+# start them with workflow_dispatch. Without the linter the required check
+# "Checks passed" never runs. install-remnux.yml tests the new installer. Does
+# nothing for a workflow that has run for the branch.
+function start-workflows() {
+    local workflow runs
+    for workflow in linter.yml install-remnux.yml; do
+        runs=$(gh run list --workflow "$workflow" --branch "$branch" --json databaseId --jq length)
+        if [[ "$runs" == 0 ]]; then
+            gh workflow run "$workflow" --ref "$branch"
+            echo "Started $workflow for $branch."
+        fi
+    done
 }
 
 new_file=$(mktemp)
@@ -57,7 +60,7 @@ branch="remnux-installer/${new_sha:0:12}"
 pr_state=$(gh pr list --head "$branch" --state all --json state --jq '.[0].state // ""')
 if [[ -n "$pr_state" ]]; then
     echo "Update to $new_sha already proposed on branch $branch ($pr_state)."
-    [[ "$pr_state" != "OPEN" ]] || start-linter
+    [[ "$pr_state" != "OPEN" ]] || start-workflows
     exit 0
 fi
 
@@ -104,6 +107,6 @@ gh pr create \
     --head "$branch" \
     --title "Update REMnux installer to ${new_sha:0:12}" \
     --body "$(printf '%s\n\n%s\n\n%s\n' "$summary" \
-        "Review the full diff of \`$INSTALLER_FILE\` (download URLs, Cast version and checksums) before merging." \
+        "Review the full diff of \`$INSTALLER_FILE\` (download URLs, Cast version and checksums) before merging. Also wait for \"Install and test REMnux\", which installs REMnux with the new installer. It isn't a part of the required check." \
         "Closes #${issue_url##*/}")"
-start-linter
+start-workflows

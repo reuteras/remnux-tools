@@ -22,7 +22,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     permissions:
-      actions: write # start the linter for the new branch
+      actions: write # start the linter and the test installation
       contents: write
       issues: write
       pull-requests: write

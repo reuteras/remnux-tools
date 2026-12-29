@@ -14,6 +14,7 @@ on:
       - tests/smoke-remnux.sh
   schedule:
     - cron: "47 2 * * 6"
+  # Also started by remnux-installer.yml for its PRs.
   workflow_dispatch:
 
 permissions: {}
