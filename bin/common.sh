@@ -6,9 +6,9 @@
 ARKIME_VERSION="6.9.3"
 
 # REMnux installer (https://docs.remnux.org/install-distro/install-from-scratch).
-# Tracked by .github/workflows/remnux-installer.yml - review the diff of
-# files/remnux-installer in the generated PR before merging.
-REMNUX_INSTALLER_URL="https://REMnux.org/remnux"
+# Installed from files/remnux-installer, a copy of https://REMnux.org/remnux.
+# Tracked by .github/workflows/remnux-installer.yml - review the diff in the
+# generated PR before merging.
 REMNUX_INSTALLER_SHA256="c1e2dbc7191c4c3382deea2c5ecc40d729c271b7d6b8897caa5cbeb7e3e7d203"
 
 # https://github.com/testssl/testssl.sh - tag and the commit it points to.
@@ -425,17 +425,11 @@ function update-git-repositories() {
 function install-remnux() {
     if [[ ! -e ~/.config/.remnux ]]; then
         info-message "Start installation of Remnux."
-        local tmp_dir
-        tmp_dir=$(mktemp -d)
-        curl -fsSL -o "$tmp_dir/remnux" "$REMNUX_INSTALLER_URL" ||
-            error-exit-message "Couldn't download $REMNUX_INSTALLER_URL."
-        if ! echo "$REMNUX_INSTALLER_SHA256  $tmp_dir/remnux" | sha256sum --check --status; then
-            rm -rf "$tmp_dir"
-            error-exit-message "SHA256 mismatch for REMnux installer. Review and update REMNUX_INSTALLER_SHA256."
+        local installer="$REPO_DIR/files/remnux-installer"
+        if ! echo "$REMNUX_INSTALLER_SHA256  $installer" | sha256sum --check --status; then
+            error-exit-message "SHA256 mismatch for $installer."
         fi
-        chmod +x "$tmp_dir/remnux"
-        sudo mv "$tmp_dir/remnux" /usr/local/bin/remnux
-        rm -rf "$tmp_dir"
+        sudo install -m 755 "$installer" /usr/local/bin/remnux
         apt-noninteractive -y install gnupg >> "$LOG" 2>&1
         # Stop ssh during the installation, if it's used, and always start it
         # again.
@@ -550,6 +544,37 @@ function install-arkime-deb() {
     rm -rf "$tmp_dir"
 }
 
+# Packages needed by Arkime itself and to run nfa.
+function install-arkime-dependencies() {
+    apt-noninteractive -y -qq install default-jre screen >> "$LOG" 2>&1
+}
+
+# Replace the regular expression $2 with the text $3 in file $1. Stop if
+# there is nothing to replace, unless it's already done, since sed ignores that.
+function replace-in-file() {
+    if sudo grep -q -e "$2" "$1"; then
+        sudo sed -i -e "s,$2,$3," "$1"
+    elif ! sudo grep -qF -e "$3" "$1"; then
+        error-exit-message "Can't find \"$2\" in $1. Has it changed in Arkime $ARKIME_VERSION?"
+    fi
+}
+
+# Answer the questions in Arkime's Configure script.
+function patch-arkime-configure() {
+    replace-in-file "$1" "ARKIME_INET=not-set" "ARKIME_INET=no"
+    replace-in-file "$1" "ARKIME_INSTALLELASTICSEARCH=not-set" "ARKIME_INSTALLELASTICSEARCH=yes"
+    replace-in-file "$1" "^ *read -r ARKIME_ELASTICSEARCH_" "echo | read -r ARKIME_ELASTICSEARCH_"
+}
+
+# Change the config.ini created by Configure.
+function patch-arkime-config() {
+    replace-in-file "$1" "^#includes=" "includes=/opt/arkime/etc/config-local.ini"
+    replace-in-file "$1" "^# plugins=tagger.so; netflow.so" "plugins=suricata.so; wise.so; tagger.so"
+    replace-in-file "$1" "^# viewerPlugins=wise.js" "viewerPlugins=wise.js"
+    replace-in-file "$1" "^#uploadCommand=" "uploadCommand="
+    replace-in-file "$1" "^#geoLite2" "geoLite2"
+}
+
 function wait-for-elasticsearch() {
     for _ in $(seq 60); do
         if curl -fsS http://127.0.0.1:9200/_cluster/health > /dev/null 2>&1; then
@@ -565,7 +590,7 @@ function install-arkime-common() {
         info-message "Start installation of Arkime."
         read-arkime-admin-password
 
-        apt-noninteractive -y -qq install default-jre screen >> "$LOG" 2>&1
+        install-arkime-dependencies
         install-arkime-deb
 
         {
@@ -607,9 +632,7 @@ function install-arkime-common() {
         ARKIME_PASSWORD=$(random-password)
         ARKIME_ELASTICSEARCH="http://localhost:9200"
         export ARKIME_INTERFACE ARKIME_PASSWORD ARKIME_ELASTICSEARCH
-        sudo sed -i -e "s/ARKIME_INET=not-set/ARKIME_INET=no/" /opt/arkime/bin/Configure
-        sudo sed -i -e "s/ARKIME_INSTALLELASTICSEARCH=not-set/ARKIME_INSTALLELASTICSEARCH=yes/" /opt/arkime/bin/Configure
-        sudo sed -i -e "s/read -r ARKIME_ELASTICSEARCH_/echo | read -r ARKIME_ELASTICSEARCH_/" /opt/arkime/bin/Configure
+        patch-arkime-configure /opt/arkime/bin/Configure
         {
             info-message "Run Configure for Arkime"
             echo "$ARKIME_INTERFACE" | sudo -E /opt/arkime/bin/Configure
@@ -618,11 +641,7 @@ function install-arkime-common() {
             info-message "Run Configure for Arkime --cont3xt"
             sudo -E /opt/arkime/bin/Configure --cont3xt
         } >> "$LOG" 2>&1
-        sudo sed -i -e "s_#includes=_includes=/opt/arkime/etc/config-local.ini_" /opt/arkime/etc/config.ini
-        sudo sed -i -e "s/# plugins=tagger.so; netflow.so/plugins=suricata.so; wise.so; tagger.so/" /opt/arkime/etc/config.ini
-        sudo sed -i -e "s/# viewerPlugins=wise.js/viewerPlugins=wise.js/" /opt/arkime/etc/config.ini
-        sudo sed -i -e "s/#uploadCommand/uploadCommand/" /opt/arkime/etc/config.ini
-        sudo sed -i -e "s/#geoLite/geoLite/" /opt/arkime/etc/config.ini
+        patch-arkime-config /opt/arkime/etc/config.ini
 
         info-message "Start elasticsearch.service"
         # shellcheck disable=SC2024

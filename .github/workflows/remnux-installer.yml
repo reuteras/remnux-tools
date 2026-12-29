@@ -104,7 +104,7 @@ jobs:
           issue_url=$(gh issue create \
               --title "REMnux installer changed (${new_sha:0:12})" \
               --body "$(printf '%s\n\n%s\n' "$summary" \
-                  "Until the PR is merged, \`install-remnux\` fails the checksum check.")")
+                  "Until the PR is merged, \`install-remnux\` uses the old installer.")")
           issue_number="${issue_url##*/}"
 
           gh pr create \
