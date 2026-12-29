@@ -27,7 +27,7 @@ setup() {
     done
     # sudo runs the command, but only if it is a fake or harmless.
     fake sudo '
-        while [[ "$1" == *=* ]]; do shift; done
+        while [[ "$1" == *=* || "$1" == --* ]]; do shift; done
         case "$1" in
         grep | sed) exec "$@" ;;
         *) [[ ! -x "$FAKES/${1##*/}" ]] || exec "$FAKES/${1##*/}" "${@:2}" ;;

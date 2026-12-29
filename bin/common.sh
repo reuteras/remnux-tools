@@ -464,7 +464,8 @@ function install-remnux() {
             ssh_active="yes"
             sudo systemctl stop ssh.service
         fi
-        sudo /usr/local/bin/remnux install --user="$USER" || status=$?
+        # The installer uses GITHUB_TOKEN, if it's set, for GitHub's API.
+        sudo --preserve-env=GITHUB_TOKEN /usr/local/bin/remnux install --user="$USER" || status=$?
         [[ -z "$ssh_active" ]] || sudo systemctl start ssh.service
         if [[ "$status" != 0 ]]; then
             error-exit-message "The REMnux installer failed with status $status."

@@ -45,7 +45,11 @@ jobs:
               xargs sudo apt-get -y purge
           df -h /
 
+      # The runners share IP addresses, so GitHub's API limit for requests
+      # without a token is often reached.
       - name: Install
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: bin/setup-remnux.sh
 
       - name: Test

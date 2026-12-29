@@ -68,6 +68,8 @@ Choose if you would like to install REMnux. Don't try to run both scripts in the
 ./bin/setup-remnux.sh      # or make install
 ```
 
+If the installer fails with "API rate limit exceeded", set `GITHUB_TOKEN` to a GitHub token without any permissions and run it again.
+
 ### Update
 
 To update REMnux and tools run:
