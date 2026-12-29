@@ -1,0 +1,65 @@
+---
+# Install Arkime for real with bin/setup-arkime.sh and check that it works. Not
+# a part of the required check, since it can fail without any change in this
+# repository.
+name: Install Arkime
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/install-arkime.yml
+      - .arkime_aliases
+      - bin/common.sh
+      - bin/setup-arkime.sh
+      - files/**
+      - "!files/remnux-installer"
+      - tests/smoke-arkime.sh
+  schedule:
+    - cron: "17 3 * * 3"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: install-arkime-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: Install and test Arkime
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      REMNUX_TOOLS_NONINTERACTIVE: 1
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The runner has Docker's own packages, which conflict with docker.io.
+      - name: Remove preinstalled Docker
+        run: |
+          dpkg-query -W -f '${Package}\n' 'docker*' 'containerd*' 'moby*' 2> /dev/null |
+              xargs sudo apt-get -y purge
+
+      - name: Create a password
+        run: |
+          password=$(openssl rand -hex 16)
+          echo "::add-mask::$password"
+          echo "ARKIME_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+
+      - name: Install
+        run: bin/setup-arkime.sh
+
+      - name: Test
+        run: tests/smoke-arkime.sh
+
+      - name: Show logs
+        if: failure()
+        run: |
+          tail -n 200 ~/.cache/remnux-tools.log || true
+          sudo journalctl --no-pager -n 100 -u elasticsearch -u 'arkime*' -u suricata || true

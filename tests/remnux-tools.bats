@@ -337,3 +337,22 @@ run-tracker() {
     [[ "$output" == *"unchanged"* ]]
     run ! grep "^gh" "$CALLS"
 }
+
+@test "setup-arkime.sh without a terminal needs ARKIME_ADMIN_PASSWORD" {
+    cp -R "$REPO/bin" "$REPO/files" "$BATS_TEST_TMPDIR"
+    echo 'function require-arkime-os() { :; }' >> "$BATS_TEST_TMPDIR/bin/common.sh"
+    run "$BATS_TEST_TMPDIR/bin/setup-arkime.sh" < /dev/null
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Set ARKIME_ADMIN_PASSWORD"* ]]
+    [ ! -s "$CALLS" ]
+}
+
+@test "install-geoip doesn't open an editor without a terminal" {
+    fake vim ''
+    fake geoipupdate ''
+    fake dpkg 'exit 1'
+    run-common 'function os-id() { echo ubuntu; }; install-geoip < /dev/null'
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Add your Maxmind key"* ]]
+    run ! grep -E "^(vim|geoipupdate)" "$CALLS"
+}

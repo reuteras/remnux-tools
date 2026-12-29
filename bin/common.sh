@@ -23,6 +23,9 @@ CHAOSREADER_SHA256="feec8cbe2b570b6feac17eb25ec32ff92c46b37f294d01b8f87eada55bb1
 PCODEDMP_PIP=(oletools==0.60.2)
 JUST_METADATA_PIP=(ipwhois==1.3.0 requests==2.34.2 shodan==1.31.0 netaddr==1.3.0)
 
+# https://github.com/astral-sh/uv - used to install nfa.
+UV_VERSION="0.14.0"
+
 # The repository, wherever it is cloned.
 REPO_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 ARKIME_CHECKSUMS="$REPO_DIR/files/arkime.sha256"
@@ -61,6 +64,11 @@ function trap-errors() {
     exec {ERROR_FD}>&2
     set -E
     trap 'on-error "$?" "$BASH_COMMAND"' ERR
+}
+
+# False if there is no terminal or REMNUX_TOOLS_NONINTERACTIVE is set.
+function is-interactive() {
+    [[ -t 0 && -z "${REMNUX_TOOLS_NONINTERACTIVE:-}" ]]
 }
 
 # apt-get without questions. sudo resets the environment, so the variables
@@ -245,10 +253,14 @@ function install-geoip() {
             mmdb-bin \
             python3-geoip \
             python3-geoip2 >> "$LOG" 2>&1
-        info-message "Update geoip database."
-        read -r -p "Update your Maxmind key. Click enter to open the configuration file in vim."
-        sudo vim /etc/GeoIP.conf
-        run-geoipupdate
+        if is-interactive; then
+            info-message "Update geoip database."
+            read -r -p "Update your Maxmind key. Click enter to open the configuration file in vim."
+            sudo vim /etc/GeoIP.conf
+            run-geoipupdate
+        else
+            info-message "Add your Maxmind key to /etc/GeoIP.conf and run: bin/run-one.sh update-geoip"
+        fi
     fi
 }
 
@@ -484,6 +496,9 @@ function read-arkime-admin-password() {
     if [[ -n "${ARKIME_ADMIN_PASSWORD:-}" ]]; then
         return
     fi
+    if ! is-interactive; then
+        error-exit-message "Set ARKIME_ADMIN_PASSWORD, there is no terminal to ask for it."
+    fi
     local again
     while true; do
         read -r -s -p "Password for the Arkime admin user: " ARKIME_ADMIN_PASSWORD
@@ -497,14 +512,27 @@ function read-arkime-admin-password() {
     done
 }
 
+# uv isn't packaged for Ubuntu or Debian. Installed in its own virtualenv.
+function install-uv() {
+    local venv="${WORKON_HOME:-$HOME/.virtualenvs}/uv"
+    if [[ "$("$venv/bin/uv" --version 2> /dev/null)" != "uv $UV_VERSION"* ]]; then
+        python3 -m virtualenv "$venv" >> "$LOG" 2>&1
+        "$venv/bin/pip" install "uv==$UV_VERSION" >> "$LOG" 2>&1
+        info-message "Installed uv $UV_VERSION."
+    fi
+    mkdir -p ~/src/bin
+    ln -sf "$venv/bin/uv" ~/src/bin/uv
+}
+
 function install-nfa() {
     if [[ ! -e ~/.config/.nfa ]]; then
         info-message "Start installation of nfa for Arkime."
 
+        install-uv
         [[ -d ~/nfa ]] || git clone --quiet https://github.com/reuteras/nfa.git ~/nfa >> "$LOG" 2>&1
         cd ~/nfa || error-exit-message "Couldn't cd to ~/nfa."
         make apt-install >> "$LOG" 2>&1
-        make install >> "$LOG" 2>&1
+        PATH="$HOME/src/bin:$PATH" make install >> "$LOG" 2>&1
         cp "$REPO_DIR/files/nfa-config.ini" ~/nfa/config.ini
         sed -i -e "s/^password = .*/password = $(arkime-api-password)/" ~/nfa/config.ini
 
@@ -596,6 +624,18 @@ function patch-arkime-config() {
     replace-in-file "$1" "^#geoLite2" "geoLite2"
 }
 
+# Download the files with MAC vendors and IP registries. Capture doesn't start
+# without oui.txt. The script also runs geoipupdate and fails if there is no
+# Maxmind key, so check for the file instead of the exit status.
+function update-arkime-data() {
+    info-message "Download data files for Arkime."
+    # shellcheck disable=SC2024
+    sudo /opt/arkime/bin/arkime_update_geo.sh >> "$LOG" 2>&1 || true
+    if [[ ! -s /opt/arkime/etc/oui.txt ]]; then
+        error-exit-message "Couldn't download /opt/arkime/etc/oui.txt, needed by Arkime capture."
+    fi
+}
+
 function wait-for-elasticsearch() {
     for _ in $(seq 60); do
         if curl -fsS http://127.0.0.1:9200/_cluster/health > /dev/null 2>&1; then
@@ -663,6 +703,7 @@ function install-arkime-common() {
             sudo -E /opt/arkime/bin/Configure --cont3xt
         } >> "$LOG" 2>&1
         patch-arkime-config /opt/arkime/etc/config.ini
+        update-arkime-data
 
         info-message "Start elasticsearch.service"
         # shellcheck disable=SC2024
@@ -691,6 +732,9 @@ function install-arkime-common() {
         info-message "Enable and start arkimeviewer."
         # shellcheck disable=SC2024
         sudo systemctl enable --now arkimeviewer.service >> "$LOG" 2>&1
+        # Configure starts it before Elasticsearch, and then it just exits.
+        # shellcheck disable=SC2024
+        sudo systemctl restart arkimecont3xt.service >> "$LOG" 2>&1
 
         mkdir -p ~/.config
         touch ~/.config/.arkime
@@ -727,6 +771,8 @@ function install-suricata() {
             # The OISF PPA only exists for Ubuntu, Debian uses its own package.
             # Debian 12 only has it in backports.
             if [[ "$(os-id)" == "ubuntu" ]]; then
+                # Has add-apt-repository, missing in minimal installations.
+                apt-noninteractive -y -qq install software-properties-common
                 sudo add-apt-repository -y -u ppa:oisf/suricata-stable
                 apt-noninteractive -y -qq install suricata
             elif [[ "$(os-codename)" == "bookworm" ]]; then
@@ -737,7 +783,10 @@ function install-suricata() {
             else
                 apt-noninteractive -y -qq install suricata
             fi
-            sudo suricata-update
+            # First, since one invalid rule stops suricata-update.
+            sudo cp "$REPO_DIR/files/disable.conf" /etc/suricata/disable.conf
+            sudo cp "$REPO_DIR/files/suricata.yaml" /etc/suricata/suricata.yaml
+            sudo cp "$REPO_DIR/files/update.yaml" /etc/suricata/update.yaml
             sudo suricata-update update-sources
             sudo suricata-update enable-source oisf/trafficid
             sudo suricata-update enable-source abuse.ch/sslbl-ja3
@@ -747,9 +796,6 @@ function install-suricata() {
             sudo suricata-update enable-source tgreen/hunting
             sudo suricata-update enable-source etnetera/aggressive
             sudo suricata-update enable-source pawpatrules
-            sudo cp "$REPO_DIR/files/disable.conf" /etc/suricata/disable.conf
-            sudo cp "$REPO_DIR/files/suricata.yaml" /etc/suricata/suricata.yaml
-            sudo cp "$REPO_DIR/files/update.yaml" /etc/suricata/update.yaml
             sudo suricata-update
         } >> "$LOG" 2>&1
         mkdir -p ~/.config

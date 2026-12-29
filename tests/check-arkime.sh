@@ -26,6 +26,7 @@ info-message "Check that the package has the files that are used."
 dpkg-deb --fsys-tarfile "$tmp_dir/$deb" | tar -x -C "$tmp_dir" \
     ./opt/arkime/bin/Configure \
     ./opt/arkime/bin/arkime_add_user.sh \
+    ./opt/arkime/bin/arkime_update_geo.sh \
     ./opt/arkime/bin/capture \
     ./opt/arkime/db/db.pl \
     ./opt/arkime/etc/arkimecapture.systemd.service \

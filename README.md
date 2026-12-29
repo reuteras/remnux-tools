@@ -34,6 +34,12 @@ This script installs [Arkime](https://arkime.com/) together with Suricata and [n
 
 The script asks for a password for the Arkime `admin` user, or reads it from `ARKIME_ADMIN_PASSWORD`. The `api` user, used by nfa, gets a random password that is saved in _~/.config/arkime-api-password_.
 
+To install without questions, for example with packer, set the password and `REMNUX_TOOLS_NONINTERACTIVE`. The MaxMind key is then not asked for. Add it to _/etc/GeoIP.conf_ later and run `./bin/run-one.sh update-geoip`.
+
+```bash
+ARKIME_ADMIN_PASSWORD="<password>" REMNUX_TOOLS_NONINTERACTIVE=1 ./bin/setup-arkime.sh
+```
+
 Update with `make update-arkime`. It installs the version in `ARKIME_VERSION` in _bin/common.sh_ if it is newer than the installed one.
 
 The Arkime package is checked against _files/arkime.sha256_. Renovate opens a PR with the new version and checksums when a new Arkime release is available. If CI fails because the checksums weren't updated, run `bin/update-arkime-checksums.sh` on that branch and commit the result.
@@ -92,6 +98,8 @@ Two more checks run in CI every week and when the scripts change (_.github/workf
 
 - `tests/check-packages.sh` - check that all APT packages can be installed. Run it as root in a disposable container, since it changes the APT sources: `docker run --rm -v "$PWD:/repo:ro" debian:13 /repo/tests/check-packages.sh`
 - `tests/check-arkime.sh` - check that the files in the Arkime package still look like _bin/common.sh_ expects.
+
+_.github/workflows/install-arkime.yml_ runs `setup-arkime.sh` every week, and when it changes, on a disposable machine. `tests/smoke-arkime.sh` then checks that the services work and that a pcap file can be imported.
 
 ## Extra utilities
 

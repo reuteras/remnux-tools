@@ -36,8 +36,7 @@ function sudo() {
 
 # Called by the loop below, to check the other functions if one fails.
 if [[ $# != 0 ]]; then
-    # install-geoip waits for enter.
-    "$1" <<< ""
+    "$1" < /dev/null
     exit 0
 fi
 
