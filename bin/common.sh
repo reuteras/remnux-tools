@@ -732,6 +732,9 @@ function install-arkime-common() {
         info-message "Enable and start arkimeviewer."
         # shellcheck disable=SC2024
         sudo systemctl enable --now arkimeviewer.service >> "$LOG" 2>&1
+        # Configure starts it before Elasticsearch, and then it just exits.
+        # shellcheck disable=SC2024
+        sudo systemctl restart arkimecont3xt.service >> "$LOG" 2>&1
 
         mkdir -p ~/.config
         touch ~/.config/.arkime

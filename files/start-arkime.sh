@@ -21,4 +21,5 @@ sudo suricata-update update-sources > /dev/null 2>&1
 sudo suricata-update > /dev/null 2>&1
 sudo systemctl restart suricata.service
 echo "Run 'sudo systemctl start arkimecapture.service' to start capture service."
-sudo systemctl start arkimeviewer.service
+# cont3xt exits if it was started before Elasticsearch.
+sudo systemctl start arkimeviewer.service arkimecont3xt.service
