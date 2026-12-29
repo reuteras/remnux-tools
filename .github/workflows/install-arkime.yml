@@ -15,8 +15,6 @@ on:
       - files/**
       - "!files/remnux-installer"
       - tests/smoke-arkime.sh
-  schedule:
-    - cron: "17 3 * * 3"
   workflow_dispatch:
 
 permissions: {}

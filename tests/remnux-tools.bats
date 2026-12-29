@@ -27,7 +27,7 @@ setup() {
     done
     # sudo runs the command, but only if it is a fake or harmless.
     fake sudo '
-        while [[ "$1" == *=* ]]; do shift; done
+        while [[ "$1" == *=* || "$1" == --* ]]; do shift; done
         case "$1" in
         grep | sed) exec "$@" ;;
         *) [[ ! -x "$FAKES/${1##*/}" ]] || exec "$FAKES/${1##*/}" "${@:2}" ;;
@@ -275,8 +275,11 @@ setup-tracker() {
             ;;
         "issue list") cat "$STATE/issue" 2> /dev/null || true ;;
         "issue create") echo https://example.com/issues/7 | tee "$STATE/issue" ;;
-        "run list") if [[ -e "$STATE/linter" ]]; then echo 1; else echo 0; fi ;;
-        "workflow run") touch "$STATE/linter" ;;
+        "run list") if [[ -e "$STATE/$4" ]]; then echo 1; else echo 0; fi ;;
+        "workflow run")
+            [[ ! -e "$STATE/$3-fails" ]] || exit 1
+            touch "$STATE/$3"
+            ;;
         esac'
 }
 
@@ -288,7 +291,7 @@ run-tracker() {
     run "$WORK/.github/scripts/track-remnux-installer.sh"
 }
 
-@test "the installer tracker proposes a new installer and starts the linter" {
+@test "the installer tracker proposes a new installer and starts the tests" {
     setup-tracker
     run-tracker
     [ "$status" -eq 0 ]
@@ -299,6 +302,7 @@ run-tracker() {
     git -C "$REMOTE" show "$branch:bin/common.sh" | grep -q "^REMNUX_INSTALLER_SHA256=\"$sha\"$"
     grep -q "^Closes #7$" "$CALLS"
     grep -q "^gh workflow run linter.yml --ref $branch$" "$CALLS"
+    grep -q "^gh workflow run install-remnux.yml --ref $branch$" "$CALLS"
 
     # The next day there is nothing to do.
     run-tracker
@@ -311,7 +315,7 @@ run-tracker() {
     touch "$STATE/pr-fails"
     run-tracker
     [ "$status" -ne 0 ]
-    [ ! -e "$STATE/linter" ]
+    [ ! -e "$STATE/linter.yml" ]
 
     rm "$STATE/pr-fails"
     run-tracker
@@ -319,6 +323,20 @@ run-tracker() {
     grep -q "^gh pr create" "$CALLS"
     grep -q "^gh workflow run" "$CALLS"
     run ! grep "^gh issue create" "$CALLS"
+}
+
+@test "the installer tracker starts a test that couldn't be started before" {
+    setup-tracker
+    touch "$STATE/install-remnux.yml-fails"
+    run-tracker
+    [ "$status" -ne 0 ]
+    [ -e "$STATE/linter.yml" ]
+
+    rm "$STATE/install-remnux.yml-fails"
+    run-tracker
+    [ "$status" -eq 0 ]
+    [ "$(grep -c "^gh workflow run" "$CALLS")" -eq 1 ]
+    grep -q "^gh workflow run install-remnux.yml" "$CALLS"
 }
 
 @test "the installer tracker doesn't propose a closed update again" {

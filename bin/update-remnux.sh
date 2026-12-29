@@ -22,7 +22,7 @@ info-message "Update clamav database."
 sudo /usr/bin/freshclam || true
 
 info-message "Run upgrade for REMnux."
-sudo remnux upgrade --user="$USER"
+sudo --preserve-env=GITHUB_TOKEN remnux upgrade --user="$USER"
 
 update-ubuntu
 
