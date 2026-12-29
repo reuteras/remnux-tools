@@ -6,6 +6,7 @@ set -e
 COMMON="$(dirname "$0")/common.sh"
 # shellcheck source=/dev/null
 . "$COMMON"
+trap-errors
 
 if [[ $# == 0 ]]; then
     error-message "Need one argument, use --list for the available functions."
@@ -23,6 +24,5 @@ fi
 
 info-message "Executing function $1."
 deactivate 2> /dev/null || true
-export PROJECT_HOME="$HOME"/src/python
 "$@"
 info-message "Done."

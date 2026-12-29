@@ -9,6 +9,7 @@ fi
 
 # shellcheck source=/dev/null
 . "$(dirname "$0")/common.sh"
+trap-errors
 
 # Ask for the sudo password before any output.
 sudo -v
@@ -24,11 +25,6 @@ info-message "Run upgrade for REMnux."
 sudo remnux upgrade --user="$USER"
 
 update-ubuntu
-
-# Use virtualenvwrapper for python tools
-export PROJECT_HOME="$HOME"/src/python
-# shellcheck source=/dev/null
-source /usr/share/virtualenvwrapper/virtualenvwrapper.sh
 
 # Update git repositories
 update-git-repositories

@@ -1,4 +1,4 @@
-.PHONY: all clean dotfiles install install-arkime install-remnux test update update-arkime update-remnux
+.PHONY: all clean dotfiles install install-arkime install-remnux lint test unit-test update update-arkime update-remnux
 
 DOTFILES := .bashrc .vimrc
 
@@ -20,8 +20,13 @@ install-arkime:
 install-remnux:
 	./bin/setup-remnux.sh
 
-test:
-	shellcheck bin/*.sh files/*.sh .bashrc .remnux_aliases .arkime_aliases
+test: lint unit-test
+
+unit-test:
+	bats tests
+
+lint:
+	shellcheck bin/*.sh files/*.sh tests/*.bats .bashrc .remnux_aliases .arkime_aliases
 
 update: update-remnux
 
