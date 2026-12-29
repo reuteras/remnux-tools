@@ -101,6 +101,8 @@ Two more checks run in CI every week and when the scripts change (_.github/workf
 
 _.github/workflows/install-arkime.yml_ runs `setup-arkime.sh` every week, and when it changes, on a disposable machine. `tests/smoke-arkime.sh` then checks that the services work and that a pcap file can be imported.
 
+_.github/workflows/install-remnux.yml_ does the same for `setup-remnux.sh` with `tests/smoke-remnux.sh`. It takes much longer, so it doesn't run when only _bin/common.sh_ changes.
+
 ## Extra utilities
 
 There are some extra utilities in the bin directory.
