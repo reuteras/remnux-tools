@@ -63,6 +63,11 @@ function trap-errors() {
     trap 'on-error "$?" "$BASH_COMMAND"' ERR
 }
 
+# False if there is no terminal or REMNUX_TOOLS_NONINTERACTIVE is set.
+function is-interactive() {
+    [[ -t 0 && -z "${REMNUX_TOOLS_NONINTERACTIVE:-}" ]]
+}
+
 # apt-get without questions. sudo resets the environment, so the variables
 # must be set after sudo. Waits up to 10 minutes for the dpkg lock (for
 # example unattended-upgrades) instead of failing.
@@ -245,10 +250,14 @@ function install-geoip() {
             mmdb-bin \
             python3-geoip \
             python3-geoip2 >> "$LOG" 2>&1
-        info-message "Update geoip database."
-        read -r -p "Update your Maxmind key. Click enter to open the configuration file in vim."
-        sudo vim /etc/GeoIP.conf
-        run-geoipupdate
+        if is-interactive; then
+            info-message "Update geoip database."
+            read -r -p "Update your Maxmind key. Click enter to open the configuration file in vim."
+            sudo vim /etc/GeoIP.conf
+            run-geoipupdate
+        else
+            info-message "Add your Maxmind key to /etc/GeoIP.conf and run: bin/run-one.sh update-geoip"
+        fi
     fi
 }
 
@@ -483,6 +492,9 @@ function arkime-api-password() {
 function read-arkime-admin-password() {
     if [[ -n "${ARKIME_ADMIN_PASSWORD:-}" ]]; then
         return
+    fi
+    if ! is-interactive; then
+        error-exit-message "Set ARKIME_ADMIN_PASSWORD, there is no terminal to ask for it."
     fi
     local again
     while true; do

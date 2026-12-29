@@ -11,6 +11,8 @@ fi
 . "$(dirname "$0")/common.sh"
 trap-errors
 require-arkime-os
+# Ask now, not after the system has been upgraded.
+read-arkime-admin-password
 
 # Ask for the sudo password before any output.
 sudo -v
