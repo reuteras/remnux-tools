@@ -103,7 +103,7 @@ Two more checks run in CI every week and when the scripts change (_.github/workf
 
 _.github/workflows/install-arkime.yml_ runs `setup-arkime.sh` on a disposable machine when the scripts change or there is a new version of Arkime. `tests/smoke-arkime.sh` then checks that the services work and that a pcap file can be imported.
 
-_.github/workflows/install-remnux.yml_ does the same for `setup-remnux.sh` with `tests/smoke-remnux.sh`. It takes much longer, so it doesn't run when only _bin/common.sh_ changes. It also tests new versions of the REMnux installer, in the PRs from _remnux-installer.yml_.
+_.github/workflows/install-remnux.yml_ does the same for `setup-remnux.sh` with `tests/smoke-remnux.sh`. It takes about 35 minutes, so it doesn't run when only _bin/common.sh_ changes. It also tests new versions of the REMnux installer, in the PRs from _remnux-installer.yml_.
 
 ## Extra utilities
 
