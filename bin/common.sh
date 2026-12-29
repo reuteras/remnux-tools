@@ -86,6 +86,20 @@ function os-codename() {
     (. /etc/os-release && echo "$VERSION_CODENAME")
 }
 
+# VERSION_ID from /etc/os-release, for example 24.04.
+function os-version() {
+    # shellcheck source=/dev/null
+    (. /etc/os-release && echo "$VERSION_ID")
+}
+
+# Stop before anything is changed if the REMnux installer won't run here. It has
+# the same check, but runs after the system has been upgraded.
+function require-remnux-os() {
+    if [[ ! -e ~/.config/.remnux && "$(os-id) $(os-version)" != "ubuntu 24.04" ]]; then
+        error-exit-message "REMnux only supports Ubuntu 24.04, this is $(os-id) $(os-version)."
+    fi
+}
+
 # Enable contrib (geoipupdate) in the Debian sources, both in the old format
 # and in deb822 format. Not done with apt-add-repository since Debian 13
 # doesn't have software-properties-common.
@@ -523,15 +537,22 @@ function arkime-deb-name() {
     echo "arkime_${ARKIME_VERSION}-1.${dist}_${arch}.deb"
 }
 
+# Stop before anything is changed if there is no Arkime package for this OS.
+function require-arkime-os() {
+    local deb
+    deb=$(arkime-deb-name)
+    if ! grep -qF "  $deb" "$ARKIME_CHECKSUMS"; then
+        error-exit-message "No checksum for $deb in $ARKIME_CHECKSUMS (unsupported OS?)."
+    fi
+}
+
 # Download the pinned Arkime package, check it against files/arkime.sha256
 # and install it with its dependencies.
 function install-arkime-deb() {
     local deb tmp_dir checksum
     deb=$(arkime-deb-name)
+    require-arkime-os
     checksum=$(awk -v f="$deb" '$2 == f' "$ARKIME_CHECKSUMS")
-    if [[ -z "$checksum" ]]; then
-        error-exit-message "No checksum for $deb in $ARKIME_CHECKSUMS (unsupported OS?)."
-    fi
     tmp_dir=$(mktemp -d)
     curl -fsSL -o "$tmp_dir/$deb" \
         "https://github.com/arkime/arkime/releases/download/v${ARKIME_VERSION}/${deb}" ||
@@ -719,11 +740,10 @@ function install-suricata() {
             sudo suricata-update
             sudo suricata-update update-sources
             sudo suricata-update enable-source oisf/trafficid
-            sudo suricata-update enable-source sslbl/ja3-fingerprints
-            sudo suricata-update enable-source sslbl/ssl-fp-blacklist
+            sudo suricata-update enable-source abuse.ch/sslbl-ja3
+            sudo suricata-update enable-source abuse.ch/sslbl-blacklist
             sudo suricata-update enable-source et/open
             sudo suricata-update enable-source stamus/lateral
-            sudo suricata-update enable-source malsilo/win-malware
             sudo suricata-update enable-source tgreen/hunting
             sudo suricata-update enable-source etnetera/aggressive
             sudo suricata-update enable-source pawpatrules
