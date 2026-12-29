@@ -43,6 +43,11 @@ jobs:
               /usr/local/lib/android /usr/share/dotnet /usr/share/swift
           dpkg-query -W -f '${Package}\n' 'docker*' 'containerd*' 'moby*' 'dotnet*' 2> /dev/null |
               xargs sudo apt-get -y purge
+          # REMnux adds Microsoft's repository with another key, and then APT
+          # refuses to read any sources.
+          ls /etc/apt/sources.list.d
+          sudo find /etc/apt/sources.list.d -type f ! -name 'ubuntu.sources' -delete
+          sudo apt-get update
           df -h /
 
       # The runners share IP addresses, so GitHub's API limit for requests
@@ -63,5 +68,4 @@ jobs:
         if: failure()
         run: |
           sudo remnux results || true
-          sudo grep -F '[ERROR' /var/cache/cast/installer/logs/saltstack.log | tail -n 60 || true
           tail -n 200 ~/.cache/remnux-tools.log || true
